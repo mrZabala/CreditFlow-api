@@ -1,4 +1,4 @@
-﻿using CreditFlow.Common.Models.Base;
+using CreditFlow.Common.Models.Base;
 using CreditFlow.Common.Services;
 using CreditFlow.Common.Constants;
 using CreditFlow.Common.Exceptions;
@@ -40,6 +40,9 @@ namespace CreditFlow.DataAccess
         public DbSet<PortfolioAccountAction> PortfolioAccountActions { get; set; }
         public DbSet<CollectorTeam> CollectorTeams { get; set; }
         public DbSet<CollectorGoal> CollectorGoals { get; set; }
+        public DbSet<PortfolioPaymentPlan> PortfolioPaymentPlans { get; set; }
+        public DbSet<PortfolioPaymentPlanInstallment> PortfolioPaymentPlanInstallments { get; set; }
+        public DbSet<PortfolioAccountPayment> PortfolioAccountPayments { get; set; }
 
         public string CurrentUserName { get; set; } = "system";
         public bool AllowCrossTenantOperations { get; set; }

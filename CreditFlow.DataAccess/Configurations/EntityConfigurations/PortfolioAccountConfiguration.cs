@@ -24,6 +24,7 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.Property(x => x.InterestBalance).HasPrecision(18, 2);
             builder.Property(x => x.LateFeeBalance).HasPrecision(18, 2);
             builder.Property(x => x.TotalDebt).HasPrecision(18, 2);
+            builder.Property(x => x.PaidAmount).HasPrecision(18, 2).HasDefaultValue(0m);
             builder.Property(x => x.NextPromiseAmount).HasPrecision(18, 2);
             builder.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.PortfolioBatch).WithMany(x => x.Accounts).HasForeignKey(x => x.PortfolioBatchId).OnDelete(DeleteBehavior.Restrict);

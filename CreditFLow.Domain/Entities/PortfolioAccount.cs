@@ -21,6 +21,7 @@ namespace CreditFlow.Domain.Entities
         public decimal InterestBalance { get; set; }
         public decimal LateFeeBalance { get; set; }
         public decimal TotalDebt { get; set; }
+        public decimal PaidAmount { get; set; }
         public int DaysPastDue { get; set; }
         public PortfolioAccountStatus Status { get; set; } = PortfolioAccountStatus.Pending;
         public int? AssignedCollectorId { get; set; }
@@ -34,5 +35,7 @@ namespace CreditFlow.Domain.Entities
         public int? ClientId { get; set; }
         public Client? Client { get; set; }
         public ICollection<PortfolioAccountAction> Actions { get; set; } = new List<PortfolioAccountAction>();
+        public ICollection<PortfolioPaymentPlan> PaymentPlans { get; set; } = new List<PortfolioPaymentPlan>();
+        public ICollection<PortfolioAccountPayment> Payments { get; set; } = new List<PortfolioAccountPayment>();
     }
 }

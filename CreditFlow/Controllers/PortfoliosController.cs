@@ -43,5 +43,23 @@ namespace CreditFlow.Controllers
         public Task<IReadOnlyList<PortfolioAccountActionDto>> Actions(int accountId, CancellationToken cancellationToken) => _service.GetActionsAsync(accountId, cancellationToken);
         [HttpPost("accounts/{accountId:int}/actions"), Authorize(Policy = SecurityPolicies.CanManageCollections)]
         public Task<PortfolioAccountActionDto> AddAction(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken) => _service.AddActionAsync(accountId, request, cancellationToken);
+        [HttpPatch("accounts/{accountId:int}/reassign"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public Task<PortfolioAccountDto> Reassign(int accountId, ReassignAccountRequestDto request, CancellationToken cancellationToken) => _service.ReassignAccountAsync(accountId, request.CollectorId, cancellationToken);
+        [HttpPost("accounts/reassign-bulk"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public async Task<IActionResult> BulkReassign(BulkReassignAccountsRequestDto request, CancellationToken cancellationToken)
+        {
+            var reassigned = await _service.BulkReassignAccountsAsync(request, cancellationToken);
+            return Ok(new { reassignedCount = reassigned });
+        }
+        [HttpGet("accounts/{accountId:int}/payment-plan")]
+        public Task<PortfolioPaymentPlanDto?> GetPaymentPlan(int accountId, CancellationToken cancellationToken) => _service.GetPaymentPlanAsync(accountId, cancellationToken);
+        [HttpPost("accounts/{accountId:int}/payment-plan"), Authorize(Policy = SecurityPolicies.CanManageCollections)]
+        public Task<PortfolioPaymentPlanDto> CreatePaymentPlan(int accountId, CreatePaymentPlanRequestDto request, CancellationToken cancellationToken) => _service.CreatePaymentPlanAsync(accountId, request, cancellationToken);
+        [HttpGet("accounts/{accountId:int}/payments")]
+        public Task<IReadOnlyList<PortfolioAccountPaymentDto>> GetPayments(int accountId, CancellationToken cancellationToken) => _service.GetAccountPaymentsAsync(accountId, cancellationToken);
+        [HttpPost("accounts/{accountId:int}/payments"), Authorize(Policy = SecurityPolicies.CanRegisterPayments)]
+        public Task<PortfolioAccountPaymentDto> RegisterPayment(int accountId, RegisterAccountPaymentRequestDto request, CancellationToken cancellationToken) => _service.RegisterAccountPaymentAsync(accountId, request, cancellationToken);
+        [HttpPost("accounts/payments/{paymentId:int}/reverse"), Authorize(Policy = SecurityPolicies.AdminOnly)]
+        public Task<PortfolioAccountPaymentDto> ReversePayment(int paymentId, [FromQuery] string reason, CancellationToken cancellationToken) => _service.ReverseAccountPaymentAsync(paymentId, reason, cancellationToken);
     }
 }

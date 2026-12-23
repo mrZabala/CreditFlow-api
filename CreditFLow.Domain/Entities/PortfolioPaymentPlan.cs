@@ -1,0 +1,59 @@
+using CreditFlow.Common.Enums;
+using CreditFlow.Domain.Entities.Auth;
+
+namespace CreditFlow.Domain.Entities
+{
+    public class PortfolioPaymentPlan : BaseEntity, ITenantEntity
+    {
+        public int TenantId { get; set; }
+        public Tenant Tenant { get; set; } = null!;
+        public int PortfolioAccountId { get; set; }
+        public PortfolioAccount PortfolioAccount { get; set; } = null!;
+        public decimal AgreedTotalAmount { get; set; }
+        public decimal DownPaymentAmount { get; set; }
+        public int InstallmentsCount { get; set; }
+        public PaymentPlanFrequency Frequency { get; set; } = PaymentPlanFrequency.Monthly;
+        public DateTime FirstDueDate { get; set; }
+        public PaymentPlanStatus Status { get; set; } = PaymentPlanStatus.Active;
+        public string? Notes { get; set; }
+        public int CreatedByUserId { get; set; }
+        public User CreatedByUser { get; set; } = null!;
+        public ICollection<PortfolioPaymentPlanInstallment> Installments { get; set; } = new List<PortfolioPaymentPlanInstallment>();
+    }
+
+    public class PortfolioPaymentPlanInstallment : BaseEntity, ITenantEntity
+    {
+        public int TenantId { get; set; }
+        public Tenant Tenant { get; set; } = null!;
+        public int PaymentPlanId { get; set; }
+        public PortfolioPaymentPlan PaymentPlan { get; set; } = null!;
+        public int InstallmentNumber { get; set; }
+        public DateTime DueDate { get; set; }
+        public decimal ScheduledAmount { get; set; }
+        public decimal PaidAmount { get; set; }
+        public DateTime? PaidDate { get; set; }
+        public InstallmentStatus Status { get; set; } = InstallmentStatus.Pending;
+    }
+
+    public class PortfolioAccountPayment : BaseEntity, ITenantEntity
+    {
+        public int TenantId { get; set; }
+        public Tenant Tenant { get; set; } = null!;
+        public int PortfolioAccountId { get; set; }
+        public PortfolioAccount PortfolioAccount { get; set; } = null!;
+        public int? PaymentPlanId { get; set; }
+        public PortfolioPaymentPlan? PaymentPlan { get; set; }
+        public string ReceiptNumber { get; set; } = string.Empty;
+        public DateTime PaymentDate { get; set; }
+        public decimal Amount { get; set; }
+        public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
+        public string? ReferenceNumber { get; set; }
+        public string? IdempotencyKey { get; set; }
+        public string? Notes { get; set; }
+        public bool IsReversed { get; set; }
+        public string? ReversalReason { get; set; }
+        public DateTime? ReversedAt { get; set; }
+        public int CreatedByUserId { get; set; }
+        public User CreatedByUser { get; set; } = null!;
+    }
+}
