@@ -1,0 +1,62 @@
+using CreditFlow.Common.Enums;
+
+namespace CreditFlow.BussinesLogic.Dtos.Portfolios
+{
+    public class PortfolioPreviewResponseDto
+    {
+        public string FileName { get; set; } = string.Empty;
+        public string FileType { get; set; } = string.Empty;
+        public int TotalRowsDetected { get; set; }
+        public int ValidRows { get; set; }
+        public int DuplicateRows { get; set; }
+        public int InvalidRows { get; set; }
+        public decimal TotalDebtAmount { get; set; }
+        public IReadOnlyList<string> DetectedColumns { get; set; } = Array.Empty<string>();
+        public PortfolioColumnMappingDto SuggestedMapping { get; set; } = new();
+        public IReadOnlyList<PortfolioSampleRowDto> SampleRows { get; set; } = Array.Empty<PortfolioSampleRowDto>();
+        public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+    }
+
+    public class PortfolioColumnMappingDto
+    {
+        public string? DocumentNumber { get; set; }
+        public string? DebtorName { get; set; }
+        public string? ExternalAccountNumber { get; set; }
+        public string? Phone { get; set; }
+        public string? SecondaryPhone { get; set; }
+        public string? Email { get; set; }
+        public string? Address { get; set; }
+        public string? ProductName { get; set; }
+        public string? PrincipalBalance { get; set; }
+        public string? InterestBalance { get; set; }
+        public string? LateFeeBalance { get; set; }
+        public string? TotalDebt { get; set; }
+        public string? DaysPastDue { get; set; }
+    }
+
+    public class PortfolioSampleRowDto
+    {
+        public int RowNumber { get; set; }
+        public string DocumentNumber { get; set; } = string.Empty;
+        public string DebtorName { get; set; } = string.Empty;
+        public string ExternalAccountNumber { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public decimal TotalDebt { get; set; }
+        public int DaysPastDue { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public Dictionary<string, string> ExtraData { get; set; } = new();
+        public bool IsValid { get; set; }
+        public string? ValidationError { get; set; }
+    }
+
+    public class PortfolioMappingTemplateDto { public int Id { get; set; } public string Name { get; set; } = string.Empty; public string SourceEntity { get; set; } = string.Empty; public string Currency { get; set; } = "DOP"; public PortfolioColumnMappingDto ColumnMapping { get; set; } = new(); }
+    public class PortfolioBatchDto { public int Id { get; set; } public string BatchCode { get; set; } = string.Empty; public string Name { get; set; } = string.Empty; public string SourceEntity { get; set; } = string.Empty; public string Currency { get; set; } = "DOP"; public PortfolioCollectionType CollectionType { get; set; } public string FileName { get; set; } = string.Empty; public string FileType { get; set; } = string.Empty; public int TotalRecords { get; set; } public int ValidRecords { get; set; } public int InvalidRecords { get; set; } public int AssignedRecords { get; set; } public int UnassignedRecords { get; set; } public decimal TotalDebtAmount { get; set; } public decimal RecoveredAmount { get; set; } public PortfolioBatchStatus Status { get; set; } public string ImportedBy { get; set; } = string.Empty; public DateTime CreationDate { get; set; } public IReadOnlyList<CollectorDistributionDto>? CollectorDistribution { get; set; } }
+    public class PortfolioAccountDto { public int Id { get; set; } public int PortfolioBatchId { get; set; } public string BatchCode { get; set; } = string.Empty; public string BatchName { get; set; } = string.Empty; public string SourceEntity { get; set; } = string.Empty; public string Currency { get; set; } = "DOP"; public PortfolioCollectionType CollectionType { get; set; } public string ExternalAccountNumber { get; set; } = string.Empty; public string DocumentNumber { get; set; } = string.Empty; public string DebtorName { get; set; } = string.Empty; public string Phone { get; set; } = string.Empty; public string? SecondaryPhone { get; set; } public string? Email { get; set; } public string? Address { get; set; } public string? ProductName { get; set; } public decimal PrincipalBalance { get; set; } public decimal InterestBalance { get; set; } public decimal LateFeeBalance { get; set; } public decimal TotalDebt { get; set; } public int DaysPastDue { get; set; } public PortfolioAccountStatus Status { get; set; } public int? AssignedCollectorId { get; set; } public string? AssignedCollectorName { get; set; } public DateTime? AssignedAt { get; set; } public DateTime? LastActionDate { get; set; } public DateTime? NextPromiseDate { get; set; } public decimal? NextPromiseAmount { get; set; } public string? Notes { get; set; } public Dictionary<string, string> ExtraData { get; set; } = new(); }
+    public class PortfolioAccountActionDto { public int Id { get; set; } public int PortfolioAccountId { get; set; } public DateTime ActionDate { get; set; } public CollectionChannel Channel { get; set; } public CollectionOutcome Outcome { get; set; } public PortfolioAccountStatus ResultingStatus { get; set; } public string Notes { get; set; } = string.Empty; public DateTime? PromiseDate { get; set; } public decimal? PromisedAmount { get; set; } public string CreatedBy { get; set; } = string.Empty; }
+    public class AssignPortfolioRequestDto { public IReadOnlyList<int> CollectorIds { get; set; } = Array.Empty<int>(); public SplitStrategy Strategy { get; set; } = SplitStrategy.EqualCount; public bool OnlyUnassigned { get; set; } = true; }
+    public class ReassignAccountRequestDto { public int? CollectorId { get; set; } }
+    public class AssignPortfolioResponseDto { public int BatchId { get; set; } public int AssignedTotal { get; set; } public IReadOnlyList<CollectorDistributionDto> Distribution { get; set; } = Array.Empty<CollectorDistributionDto>(); }
+    public class CollectorDistributionDto { public int CollectorId { get; set; } public string CollectorName { get; set; } = string.Empty; public string CollectorUsername { get; set; } = string.Empty; public int AssignedAccounts { get; set; } public int ContactedAccounts { get; set; } public int PaidAccounts { get; set; } public decimal AssignedDebt { get; set; } public decimal RecoveredAmount { get; set; } }
+    public class LogAccountActionRequestDto { public CollectionChannel Channel { get; set; } public CollectionOutcome Outcome { get; set; } public PortfolioAccountStatus NewStatus { get; set; } public string Notes { get; set; } = string.Empty; public DateTime? PromiseDate { get; set; } public decimal? PromisedAmount { get; set; } }
+    public class MyPortfolioSummaryDto { public int TotalAssigned { get; set; } public int PendingCount { get; set; } public int ContactedCount { get; set; } public int PromiseToPayCount { get; set; } public int PaidCount { get; set; } public decimal TotalAssignedDebt { get; set; } public decimal RecoveredAmount { get; set; } public int ActionsToday { get; set; } public int AttendedClientsCount { get; set; } public int TargetClientsCount { get; set; } public decimal CollectionGoalAmount { get; set; } public decimal GoalCompletionPercentage { get; set; } public DateTime? GoalDueDate { get; set; } public int DaysRemaining { get; set; } public string Currency { get; set; } = "DOP"; public string? TeamName { get; set; } public string? SupervisorName { get; set; } }
+}

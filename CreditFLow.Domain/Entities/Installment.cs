@@ -3,10 +3,12 @@ using CreditFlow.Common.Enums;
 
 namespace CreditFlow.Domain.Entities
 {
-    public class Installment : BaseEntity
+    public class Installment : BaseEntity, ITenantEntity
     {
+        public int TenantId { get; set; }
+        public Tenant Tenant { get; set; } = null!;
         public int LoanId { get; set; }
-        public Loan Loan { get; set; }
+        public Loan Loan { get; set; } = null!;
         public int InstallmentNumber { get; set; }
         public DateTime DueDate { get; set; }
         public decimal PrincipalAmount { get; set; }
@@ -16,5 +18,6 @@ namespace CreditFlow.Domain.Entities
         public decimal AmountPaid { get; set; }
         public DateTime? PaidDate { get; set; }
         public InstallmentStatus Status { get; set; }
+        public byte[] RowVersion { get; set; } = Array.Empty<byte>();
     }
 }

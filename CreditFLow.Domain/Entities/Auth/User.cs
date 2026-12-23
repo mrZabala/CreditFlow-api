@@ -1,13 +1,19 @@
+using CreditFlow.Domain.Entities;
+
 namespace CreditFlow.Domain.Entities.Auth
 {
-    public class User : BaseEntity
+    public class User : BaseEntity, ITenantEntity
     {
-        public string FullName { get; set; }
-        public string Username { get; set; }
-        public string Email { get; set; }
-        public string PasswordHash { get; set; }
+        public int TenantId { get; set; }
+        public Tenant Tenant { get; set; } = null!;
+        public string FullName { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string PasswordHash { get; set; } = string.Empty;
         public int RoleId { get; set; }
-        public Role Role { get; set; }
+        public Role Role { get; set; } = null!;
+        public int? TeamId { get; set; }
+        public CollectorTeam? Team { get; set; }
         public DateTime? LastLoginDate { get; set; }
     }
 }

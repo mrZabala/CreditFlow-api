@@ -1,0 +1,32 @@
+using CreditFlow.BussinesLogic.Dtos.Tenants;
+using CreditFlow.BussinesLogic.Services.Abstract;
+using CreditFlow.Common.Constants;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CreditFlow.Controllers
+{
+    [ApiController]
+    [Route("api/tenants")]
+    public class TenantsController : ControllerBase
+    {
+        private readonly ITenantService _tenantService;
+
+        public TenantsController(ITenantService tenantService) => _tenantService = tenantService;
+
+        [HttpPost("onboard")]
+        [AllowAnonymous]
+        public Task<TenantResponseDto> Onboard(OnboardTenantDto request, CancellationToken cancellationToken)
+            => _tenantService.OnboardAsync(request, cancellationToken);
+
+        [HttpGet]
+        [Authorize(Policy = SecurityPolicies.SuperAdminOnly)]
+        public Task<IReadOnlyList<TenantResponseDto>> GetAll(CancellationToken cancellationToken)
+            => _tenantService.GetAllAsync(cancellationToken);
+
+        [HttpPatch("{id:int}/status")]
+        [Authorize(Policy = SecurityPolicies.SuperAdminOnly)]
+        public Task<TenantResponseDto> SetStatus(int id, UpdateTenantStatusDto request, CancellationToken cancellationToken)
+            => _tenantService.SetStatusAsync(id, request.IsActive, cancellationToken);
+    }
+}

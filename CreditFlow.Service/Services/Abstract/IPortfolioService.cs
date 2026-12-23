@@ -1,0 +1,23 @@
+using CreditFlow.BussinesLogic.Dtos.Portfolios;
+using CreditFlow.Common.Models;
+using Microsoft.AspNetCore.Http;
+
+namespace CreditFlow.BussinesLogic.Services.Abstract
+{
+    public interface IPortfolioService
+    {
+        Task<PortfolioPreviewResponseDto> PreviewAsync(IFormFile file, CancellationToken cancellationToken = default);
+        Task<PortfolioBatchDto> ImportAsync(IFormFile file, string name, string sourceEntity, string currency, CreditFlow.Common.Enums.PortfolioCollectionType collectionType, string? columnMappingJson, CancellationToken cancellationToken = default);
+        Task<PagedResponseDto<PortfolioBatchDto>> GetPagedAsync(int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default);
+        Task<PortfolioBatchDto> GetAsync(int id, CancellationToken cancellationToken = default);
+        Task<AssignPortfolioResponseDto> AssignAsync(int id, AssignPortfolioRequestDto request, CancellationToken cancellationToken = default);
+        Task<PagedResponseDto<PortfolioAccountDto>> GetAccountsAsync(int id, int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default);
+        Task<PagedResponseDto<PortfolioAccountDto>> GetMyAssignmentsAsync(int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default);
+        Task<MyPortfolioSummaryDto> GetMySummaryAsync(CancellationToken cancellationToken = default);
+        Task<PortfolioAccountActionDto> AddActionAsync(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<PortfolioAccountActionDto>> GetActionsAsync(int accountId, CancellationToken cancellationToken = default);
+        Task ArchiveAsync(int id, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<PortfolioMappingTemplateDto>> GetTemplatesAsync(CancellationToken cancellationToken = default);
+        Task DeleteTemplateAsync(int id, CancellationToken cancellationToken = default);
+    }
+}

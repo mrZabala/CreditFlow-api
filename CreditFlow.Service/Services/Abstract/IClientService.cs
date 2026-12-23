@@ -1,5 +1,6 @@
 using CreditFlow.BussinesLogic.Dtos.Clients;
 using CreditFlow.Domain.Entities;
+using CreditFlow.Common.Models;
 namespace CreditFlow.BussinesLogic.Services.Abstract
 {
     public interface IClientService
@@ -12,5 +13,7 @@ namespace CreditFlow.BussinesLogic.Services.Abstract
         Task<bool> ExistsByDocumentNumberAsync(string normalizedDocumentNumber, int? excludeId = null, CancellationToken cancellationToken = default);
         Task<bool> ExistsByEmailAsync(string normalizedEmail, int? excludeId = null, CancellationToken cancellationToken = default);
         Task<bool> HasActiveLoansAsync(int clientId, CancellationToken cancellationToken = default);
+        Task<PagedResponseDto<ClientResponseDto>> GetPagedAsync(PagedRequestDto request, CancellationToken cancellationToken = default);
+        Task DeleteAsync(int id, CancellationToken cancellationToken = default);
     }
 }

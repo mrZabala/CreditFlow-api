@@ -1,0 +1,28 @@
+namespace CreditFlow.Common.Constants
+{
+    public static class AppRoles
+    {
+        public const string SuperAdmin = "SuperAdmin";
+        public const string TenantAdmin = "TenantAdmin";
+        public const string Admin = TenantAdmin;
+        public const string Analyst = "Analyst";
+        public const string Collector = "Collector";
+    }
+
+    public static class SecurityPolicies
+    {
+        public const string SuperAdminOnly = "SuperAdminOnly";
+        public const string TenantAdminOnly = "TenantAdminOnly";
+        public const string CanManageUsers = "CanManageUsers";
+        public const string CanManageTeams = "CanManageTeams";
+        public const string CanViewTeamPerformance = "CanViewTeamPerformance";
+        public const string CanManagePortfolios = "CanManagePortfolios";
+        public const string CanViewAllPortfolios = "CanViewAllPortfolios";
+        public const string CanWorkAssignedPortfolio = "CanWorkAssignedPortfolio";
+        public const string AdminOnly = TenantAdminOnly;
+        public const string CanManageCredits = "CanManageCredits";
+        public const string CanRegisterPayments = "CanRegisterPayments";
+        public const string CanManageCollections = "CanManageCollections";
+        public const string CanViewReports = "CanViewReports";
+    }
+}

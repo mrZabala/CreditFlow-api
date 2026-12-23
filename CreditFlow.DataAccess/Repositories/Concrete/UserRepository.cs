@@ -10,13 +10,13 @@ namespace CreditFlow.DataAccess.Repositories.Concrete
 
         public override Task<User> GetByIdAsync(int id, CancellationToken cancellationToken = default)
         {
-            return Set.Include(x => x.Role)
+            return Set.Include(x => x.Role).Include(x => x.Tenant)
                 .FirstOrDefaultAsync(x => !x.IsDeleted && x.Id == id, cancellationToken);
         }
 
         public Task<User> GetByUsernameOrEmailAsync(string usernameOrEmail, CancellationToken cancellationToken = default)
         {
-            return Set.Include(x => x.Role)
+            return Set.IgnoreQueryFilters().Include(x => x.Role).Include(x => x.Tenant)
                 .FirstOrDefaultAsync(x => !x.IsDeleted && (x.Username == usernameOrEmail || x.Email == usernameOrEmail), cancellationToken);
         }
 

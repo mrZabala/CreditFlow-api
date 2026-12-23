@@ -3,15 +3,11 @@ using CreditFlow.BussinesLogic.Dtos.Clients;
 using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.Common.Exceptions;
 using CreditFlow.Common.Helpers;
+using CreditFlow.Common.Models;
 using CreditFlow.DataAccess.Repositories.Abstract;
 using CreditFlow.Domain.Entities;
 using Microsoft.Extensions.Logging;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace CreditFlow.BussinesLogic.Services.Concrete
 {
@@ -136,6 +132,28 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         public async Task<bool> HasActiveLoansAsync(int clientId, CancellationToken cancellationToken = default)
         {
             return await _clientRepository.HasActiveLoansAsync(clientId, cancellationToken);
+        }
+
+        public async Task<PagedResponseDto<ClientResponseDto>> GetPagedAsync(PagedRequestDto request, CancellationToken cancellationToken = default)
+        {
+            var result = await _clientRepository.GetPagedAsync(request, cancellationToken);
+            return new PagedResponseDto<ClientResponseDto>
+            {
+                Items = _mapper.Map<IReadOnlyList<ClientResponseDto>>(result.Items),
+                PageNumber = request.PageNumber,
+                PageSize = request.PageSize,
+                TotalCount = result.TotalCount
+            };
+        }
+
+        public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
+        {
+            var client = await _clientRepository.GetByIdAsync(id, cancellationToken);
+            if (client == null) throw new BusinessException("CLIENT_002", $"No se encontró el cliente con ID {id}.", HttpStatusCode.NotFound);
+            if (await _clientRepository.HasActiveLoansAsync(id, cancellationToken))
+                throw new BusinessException("CLIENT_006", "No se puede eliminar un cliente con préstamos activos.", HttpStatusCode.Conflict);
+            _clientRepository.Delete(client);
+            await _clientRepository.SaveChangesAsync(cancellationToken);
         }
 
         private static void ValidateRules(decimal creditLimit)

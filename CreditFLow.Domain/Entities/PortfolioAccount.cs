@@ -1,0 +1,38 @@
+using CreditFlow.Common.Enums;
+using CreditFlow.Domain.Entities.Auth;
+
+namespace CreditFlow.Domain.Entities
+{
+    public class PortfolioAccount : BaseEntity, ITenantEntity
+    {
+        public int TenantId { get; set; }
+        public Tenant Tenant { get; set; } = null!;
+        public int PortfolioBatchId { get; set; }
+        public PortfolioBatch PortfolioBatch { get; set; } = null!;
+        public string ExternalAccountNumber { get; set; } = string.Empty;
+        public string DocumentNumber { get; set; } = string.Empty;
+        public string DebtorName { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public string? SecondaryPhone { get; set; }
+        public string? Email { get; set; }
+        public string? Address { get; set; }
+        public string? ProductName { get; set; }
+        public decimal PrincipalBalance { get; set; }
+        public decimal InterestBalance { get; set; }
+        public decimal LateFeeBalance { get; set; }
+        public decimal TotalDebt { get; set; }
+        public int DaysPastDue { get; set; }
+        public PortfolioAccountStatus Status { get; set; } = PortfolioAccountStatus.Pending;
+        public int? AssignedCollectorId { get; set; }
+        public User? AssignedCollector { get; set; }
+        public DateTime? AssignedAt { get; set; }
+        public DateTime? LastActionDate { get; set; }
+        public DateTime? NextPromiseDate { get; set; }
+        public decimal? NextPromiseAmount { get; set; }
+        public string? Notes { get; set; }
+        public string? ExtraDataJson { get; set; }
+        public int? ClientId { get; set; }
+        public Client? Client { get; set; }
+        public ICollection<PortfolioAccountAction> Actions { get; set; } = new List<PortfolioAccountAction>();
+    }
+}

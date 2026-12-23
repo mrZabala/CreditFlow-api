@@ -5,7 +5,8 @@ namespace CreditFlow.BussinesLogic.Profiles
 {
     public class ClientProfile : Profile 
     { 
-        public ClientProfile() { 
+        public ClientProfile() 
+        { 
             CreateMap<Client, ClientResponseDto>(); 
             CreateMap<CreateClientDto, Client>(); 
             CreateMap<UpdateClientDto, Client>(); 

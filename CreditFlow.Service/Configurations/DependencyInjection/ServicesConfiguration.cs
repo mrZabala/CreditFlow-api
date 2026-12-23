@@ -3,6 +3,7 @@ using CreditFlow.BussinesLogic.Helpers;
 using CreditFlow.BussinesLogic.Profiles;
 using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.BussinesLogic.Services.Concrete;
+using CreditFlow.Common.Services;
 using CreditFlow.DataAccess;
 using CreditFlow.DataAccess.Repositories.Abstract;
 using CreditFlow.DataAccess.Repositories.Concrete;
@@ -17,14 +18,31 @@ namespace CreditFlow.BussinesLogic.Configurations.DependencyInjection
     {
         public static IServiceCollection RegisterDependencies(this IServiceCollection services, IConfiguration configuration)
         {
-            services.AddDbContext<CreditFlowDbContext>(options => options.UseSqlServer(configuration.GetConnectionString("CreditFlow")));
+            var connectionString = configuration.GetConnectionString("DefaultConnection")
+                ?? configuration.GetConnectionString("CreditFlow")
+                ?? throw new InvalidOperationException("Debe configurarse ConnectionStrings:DefaultConnection.");
+            services.AddDbContext<CreditFlowDbContext>(options => options.UseSqlServer(connectionString));
             services.AddScoped<IUserRepository, UserRepository>();
+            services.AddScoped<ICurrentUserService, CurrentUserService>();
             services.AddScoped<IRoleRepository, RoleRepository>();
             services.AddScoped<IClienteRepository, ClientRepository>();
             services.AddScoped<IAuthService, AuthService>();
+            services.AddScoped<ITenantService, TenantService>();
+            services.AddScoped<ITenantUserService, TenantUserService>();
+            services.AddScoped<IUserManagementService, UserManagementService>();
+            services.AddScoped<IPortfolioService, PortfolioService>();
+            services.AddScoped<ITeamService, TeamService>();
             services.AddScoped<IClientService, ClientService>();
             services.AddScoped<ILoanProductRepository, LoanProductRepository>();
             services.AddScoped<ILoanProductService, LoanProductService>();
+            services.AddScoped<ILoanRepository, LoanRepository>();
+            services.AddScoped<IInstallmentRepository, InstallmentRepository>();
+            services.AddScoped<IPaymentRepository, PaymentRepository>();
+            services.AddScoped<ICollectionActionRepository, CollectionActionRepository>();
+            services.AddScoped<ILoanService, LoanService>();
+            services.AddScoped<IPaymentService, PaymentService>();
+            services.AddScoped<ICollectionService, CollectionService>();
+            services.AddScoped<IReportService, ReportService>();
 
             var mapperConfiguration = new MapperConfigurationExpression();
             mapperConfiguration.AddMaps(typeof(AuthProfile).Assembly);

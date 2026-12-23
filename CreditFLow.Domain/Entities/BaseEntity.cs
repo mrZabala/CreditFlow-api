@@ -11,8 +11,8 @@ namespace CreditFlow.Domain.Entities
         public bool Active { get; set; } = true;
         public bool IsDeleted { get; set; } = false;
         public DateTime? ModificationDate { get; set; }
-        public string CreateBy { get; set; }
-        public string ModifiedBy { get; set; }
+        public string CreateBy { get; set; } = string.Empty;
+        public string ModifiedBy { get; set; } = string.Empty;
 
     }
 }

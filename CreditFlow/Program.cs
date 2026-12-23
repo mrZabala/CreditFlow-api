@@ -1,10 +1,14 @@
 using CreditFlow.BussinesLogic.Configurations.DependencyInjection;
 using CreditFlow.DataAccess;
 using CreditFlow.Filters;
+using CreditFlow.Common.Constants;
+using CreditFlow.Common.Models;
+using CreditFlow.BussinesLogic.Workers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Serilog;
+using System.Security.Claims;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -28,7 +32,12 @@ try
     builder.Services.AddControllers(options =>
     {
         options.Filters.Add<GlobalExceptionFilterAttribute>();
+    }).AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+        options.JsonSerializerOptions.DictionaryKeyPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
     });
+    builder.Services.AddMemoryCache();
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options =>
     {
@@ -56,7 +65,12 @@ try
     // 3. Inyección de Dependencias (Repositorios, Servicios, AutoMapper, DbContext)
     builder.Services.RegisterDependencies(builder.Configuration);
     builder.Services.AddHttpContextAccessor();
-    builder.Services.AddHealthChecks();
+    builder.Services.AddHealthChecks()
+        .AddSqlServer(
+            builder.Configuration.GetConnectionString("DefaultConnection")
+                ?? builder.Configuration.GetConnectionString("CreditFlow")
+                ?? throw new InvalidOperationException("Debe configurarse ConnectionStrings:DefaultConnection."));
+    builder.Services.AddHostedService<OverdueInstallmentWorker>();
 
     // 4. Autenticación JWT
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -69,18 +83,60 @@ try
                 ValidateIssuer = false,
                 ValidateAudience = false,
                 ValidateLifetime = true,
-                ClockSkew = TimeSpan.FromMinutes(1)
+                ClockSkew = TimeSpan.FromMinutes(1),
+                RoleClaimType = ClaimTypes.Role,
+                NameClaimType = ClaimTypes.Name
+            };
+            options.Events = new JwtBearerEvents
+            {
+                OnForbidden = async context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    context.Response.ContentType = "application/json";
+                    await context.Response.WriteAsJsonAsync(new ErrorResponse
+                    {
+                        Code = "AUTH_FORBIDDEN",
+                        Message = "No tienes permisos suficientes para realizar esta acción.",
+                        StatusCode = StatusCodes.Status403Forbidden
+                    });
+                }
             };
         });
 
-    builder.Services.AddAuthorization();
+    builder.Services.AddAuthorization(options =>
+    {
+        options.AddPolicy(SecurityPolicies.SuperAdminOnly, policy => policy.RequireRole(AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.TenantAdminOnly, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanManageUsers, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanManageTeams, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Analyst, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanManagePortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanViewAllPortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Analyst, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanWorkAssignedPortfolio, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Collector, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanManageCredits, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Analyst));
+        options.AddPolicy(SecurityPolicies.CanRegisterPayments, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Analyst, AppRoles.Collector));
+        options.AddPolicy(SecurityPolicies.CanManageCollections, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Collector));
+        options.AddPolicy(SecurityPolicies.CanViewReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Analyst, AppRoles.Collector));
+    });
 
-    // 5. CORS abierto para desarrollo / frontend
+    // 5. CORS abierto por defecto (*) o restringido mediante Cors:AllowedOrigins (lista separada por comas)
+    var allowedOriginsRaw = builder.Configuration["Cors:AllowedOrigins"];
     builder.Services.AddCors(o => o.AddPolicy("EveryOne", policy =>
     {
-        policy.AllowAnyOrigin()
-              .AllowAnyHeader()
-              .AllowAnyMethod();
+        if (string.IsNullOrWhiteSpace(allowedOriginsRaw) || allowedOriginsRaw.Trim() == "*")
+        {
+            policy.AllowAnyOrigin()
+                  .AllowAnyHeader()
+                  .AllowAnyMethod();
+        }
+        else
+        {
+            var origins = allowedOriginsRaw
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            policy.WithOrigins(origins)
+                  .AllowAnyHeader()
+                  .AllowAnyMethod();
+        }
     }));
 
     var app = builder.Build();
@@ -104,6 +160,7 @@ try
     }
 
     // 8. Pipeline HTTP
+    app.MapHealthChecks("/health");
     app.MapHealthChecks("/hc");
     app.MapGet("/", () => Results.Ok(new { service = "CreditFlow API", status = "ok" }));
 
@@ -119,6 +176,18 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "CreditFlow API falló inesperadamente al iniciar.");
+    var startupError = $"{DateTime.UtcNow:O}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}";
+    try
+    {
+        File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "startup-error.log"), startupError);
+    }
+    catch
+    {
+        // Preserve the original startup exception if the application directory is not writable.
+    }
+
+    Console.Error.WriteLine($"CreditFlow startup failure: {ex}");
+    throw;
 }
 finally
 {

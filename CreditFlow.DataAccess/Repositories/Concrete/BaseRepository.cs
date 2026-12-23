@@ -16,9 +16,9 @@ namespace CreditFlow.DataAccess.Repositories.Concrete
         }
 
         public virtual Task<TEntity> GetByIdAsync(int id, CancellationToken cancellationToken = default) 
-            => Set.FirstOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
+            => Set.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
         public async Task<IReadOnlyList<TEntity>> GetAllAsync(CancellationToken cancellationToken = default) 
-            => await Set.Where(x => !x.IsDeleted).ToListAsync(cancellationToken);
+            => await Set.AsNoTracking().Where(x => !x.IsDeleted).ToListAsync(cancellationToken);
         public Task AddAsync(TEntity entity, CancellationToken cancellationToken = default) 
             => Set.AddAsync(entity, cancellationToken).AsTask();
         public void Update(TEntity entity) 

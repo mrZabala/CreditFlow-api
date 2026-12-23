@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.Net;
@@ -30,6 +31,16 @@ namespace CreditFlow.Filters
 
             switch (exception)
             {
+                case DbUpdateConcurrencyException:
+                    statusCode = StatusCodes.Status409Conflict;
+                    errorResponse = new ErrorResponse
+                    {
+                        Code = "ERR_CONCURRENCY",
+                        Message = "El registro fue modificado por otro usuario. Recarga los datos e intenta nuevamente.",
+                        StatusCode = statusCode
+                    };
+                    _logger.LogWarning(exception, "Conflicto de concurrencia en {Method} {Path}", method, path);
+                    break;
                 // 1. Errores controlados de reglas de negocio (lanzados con ErrorCatalog o BusinessException)
                 case BusinessException businessEx:
                     statusCode = (int)businessEx.StatusCode;

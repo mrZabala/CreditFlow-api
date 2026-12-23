@@ -10,5 +10,8 @@ namespace CreditFlow.BussinesLogic.Services.Abstract
         Task<AuthResponseDto> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken = default);
         Task<UserResponseDto> GetCurrentUserAsync(int userId, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<RoleResponseDto>> GetRolesAsync(CancellationToken cancellationToken = default);
+        Task<AuthResponseDto> RefreshAsync(string refreshToken, CancellationToken cancellationToken = default);
+        Task RevokeAsync(int userId, string refreshToken, CancellationToken cancellationToken = default);
+        Task<UserResponseDto> UpdateUserRoleAsync(int userId, int roleId, CancellationToken cancellationToken = default);
     }
 }

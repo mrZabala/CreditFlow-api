@@ -3,9 +3,11 @@ using CreditFlow.BussinesLogic.Dtos.LoanProducts;
 using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.Common.Exceptions;
 using CreditFlow.Common.Helpers;
+using CreditFlow.Common.Services;
 using CreditFlow.DataAccess.Repositories.Abstract;
 using CreditFlow.Domain.Entities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Caching.Memory;
 using System.Net;
 using System.Linq;
 
@@ -16,18 +18,28 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         private readonly ILoanProductRepository _loanProductRepository;
         private readonly IMapper _mapper;
         private readonly ILogger _logger;
+        private readonly IMemoryCache _cache;
+        private readonly ICurrentUserService _currentUser;
         public LoanProductService(
             ILoanProductRepository loanProductRepository,
             IMapper mapper,
-            ILogger<LoanProductService> logger
+            ILogger<LoanProductService> logger,
+            IMemoryCache cache,
+            ICurrentUserService currentUser
         )
         {
             _loanProductRepository = loanProductRepository;
             _mapper = mapper;
             _logger = logger;
+            _cache = cache;
+            _currentUser = currentUser;
         }
+        private string ActiveProductsCacheKey => $"loan-products:active:{_currentUser.TenantId?.ToString() ?? "system"}";
         public async Task<IEnumerable<LoanProductResponseDto>> GetAllAsync(bool onlyActive = true, CancellationToken cancellationToken = default)
         {
+            if (onlyActive && _cache.TryGetValue(ActiveProductsCacheKey, out IReadOnlyList<LoanProductResponseDto> cached))
+                return cached;
+
             var allProducts = await _loanProductRepository.GetAllAsync(cancellationToken);
 
             var filtered = allProducts
@@ -45,6 +57,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 throw new BusinessException("PROD_007", message, HttpStatusCode.NotFound);
             }
 
+            if (onlyActive)
+                _cache.Set(ActiveProductsCacheKey, products, TimeSpan.FromMinutes(15));
             return products;
         }
 
@@ -75,6 +89,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
             await _loanProductRepository.AddAsync(entity, cancellationToken);
             await _loanProductRepository.SaveChangesAsync(cancellationToken);
+            _cache.Remove(ActiveProductsCacheKey);
             _logger.LogInformation("Producto de préstamo creado: {ProductName} por {User}", entity.Name, currentUser);
 
             return _mapper.Map<LoanProductResponseDto>(entity);
@@ -102,6 +117,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
             _loanProductRepository.Update(existing);
             await _loanProductRepository.SaveChangesAsync(cancellationToken);
+            _cache.Remove(ActiveProductsCacheKey);
 
             _logger.LogInformation("Producto financiero ID {Id} actualizado por {User}", id, currentUser);
 
@@ -119,7 +135,9 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             existing.ModifiedBy = currentUser;
             existing.ModificationDate = DateTime.UtcNow;
 
+            _loanProductRepository.Update(existing);
             await _loanProductRepository.SaveChangesAsync(cancellationToken);
+            _cache.Remove(ActiveProductsCacheKey);
 
             _logger.LogWarning("Producto financiero ID {Id} eliminado por {User}", id, currentUser);
         }

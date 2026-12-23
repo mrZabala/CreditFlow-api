@@ -1,12 +1,24 @@
 ﻿using CreditFlow.Common.Models.Base;
+using CreditFlow.Common.Services;
+using CreditFlow.Common.Constants;
+using CreditFlow.Common.Exceptions;
 using CreditFlow.Domain.Entities;
 using CreditFlow.Domain.Entities.Auth;
 using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
+using System.Net;
 
 namespace CreditFlow.DataAccess
 {
     public class CreditFlowDbContext : DbContext
     {
+        private readonly ICurrentUserService _currentUserService;
+
+        public CreditFlowDbContext(DbContextOptions<CreditFlowDbContext> options, ICurrentUserService currentUserService) : base(options)
+        {
+            _currentUserService = currentUserService;
+        }
+
         public CreditFlowDbContext(DbContextOptions<CreditFlowDbContext> options) : base(options) { }
 
         public DbSet<User> Users { get; set; }
@@ -18,25 +30,91 @@ namespace CreditFlow.DataAccess
         public DbSet<Payment> Payments { get; set; }
         public DbSet<PaymentAllocation> PaymentAllocations { get; set; }
         public DbSet<CollectionAction> CollectionActions { get; set; }
+        public DbSet<RefreshToken> RefreshTokens { get; set; }
+        public DbSet<SystemSetting> SystemSettings { get; set; }
+        public DbSet<NotificationLog> NotificationLogs { get; set; }
+        public DbSet<Tenant> Tenants { get; set; }
+        public DbSet<PortfolioBatch> PortfolioBatches { get; set; }
+        public DbSet<PortfolioAccount> PortfolioAccounts { get; set; }
+        public DbSet<PortfolioMappingTemplate> PortfolioMappingTemplates { get; set; }
+        public DbSet<PortfolioAccountAction> PortfolioAccountActions { get; set; }
+        public DbSet<CollectorTeam> CollectorTeams { get; set; }
+        public DbSet<CollectorGoal> CollectorGoals { get; set; }
 
         public string CurrentUserName { get; set; } = "system";
+        public bool AllowCrossTenantOperations { get; set; }
+        public int? CurrentTenantId => _currentUserService?.TenantId;
+        public bool IsSuperAdmin => string.Equals(_currentUserService?.Role, AppRoles.SuperAdmin, StringComparison.Ordinal);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(CreditFlowDbContext).Assembly);
             base.OnModelCreating(modelBuilder);
+
+            foreach (var entityType in modelBuilder.Model.GetEntityTypes()
+                .Where(x => typeof(ITenantEntity).IsAssignableFrom(x.ClrType)))
+            {
+                var parameter = Expression.Parameter(entityType.ClrType, "entity");
+                var tenantId = Expression.Property(parameter, nameof(ITenantEntity.TenantId));
+                var isDeleted = Expression.Property(parameter, nameof(BaseEntity.IsDeleted));
+                var context = Expression.Constant(this);
+                var currentTenantId = Expression.Property(context, nameof(CurrentTenantId));
+                var hasTenant = Expression.Property(currentTenantId, nameof(Nullable<int>.HasValue));
+                var currentTenantValue = Expression.Property(currentTenantId, nameof(Nullable<int>.Value));
+                var tenantMatches = Expression.Equal(tenantId, currentTenantValue);
+                var isSuperAdmin = Expression.Property(context, nameof(IsSuperAdmin));
+                var tenantScope = Expression.OrElse(isSuperAdmin, Expression.AndAlso(hasTenant, tenantMatches));
+                var filter = Expression.Lambda(
+                    Expression.AndAlso(Expression.Not(isDeleted), tenantScope),
+                    parameter);
+                entityType.SetQueryFilter(filter);
+            }
         }
 
         public override int SaveChanges()
         {
+            ApplyTenantRules();
             ApplyAuditFields();
             return base.SaveChanges();
         }
 
         public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            ApplyTenantRules();
             ApplyAuditFields();
             return base.SaveChangesAsync(cancellationToken);
+        }
+
+        private void ApplyTenantRules()
+        {
+            if (AllowCrossTenantOperations)
+                return;
+
+            var tenantId = CurrentTenantId;
+            var isSuperAdmin = IsSuperAdmin;
+
+            foreach (var entry in ChangeTracker.Entries<ITenantEntity>())
+            {
+                if (entry.State == EntityState.Added)
+                {
+                    if (entry.Entity.TenantId == 0)
+                    {
+                        if (!tenantId.HasValue || isSuperAdmin)
+                            throw new BusinessException("TENANT_CONTEXT_REQUIRED", "El tenant activo es obligatorio para crear este recurso.", HttpStatusCode.Forbidden);
+                        entry.Entity.TenantId = tenantId.Value;
+                    }
+                    else if (!isSuperAdmin && (!tenantId.HasValue || entry.Entity.TenantId != tenantId.Value))
+                    {
+                        throw new BusinessException("TENANT_ACCESS_DENIED", "No puedes crear recursos para otra empresa.", HttpStatusCode.Forbidden);
+                    }
+                }
+
+                if (entry.State is EntityState.Modified or EntityState.Deleted)
+                {
+                    if (!isSuperAdmin && (!tenantId.HasValue || entry.Entity.TenantId != tenantId.Value))
+                        throw new BusinessException("TENANT_ACCESS_DENIED", "No puedes modificar recursos de otra empresa.", HttpStatusCode.Forbidden);
+                }
+            }
         }
 
         private void ApplyAuditFields()
@@ -46,18 +124,21 @@ namespace CreditFlow.DataAccess
             {
                 if (entry.State == EntityState.Added)
                 {
-                    entry.Entity.CreationDate = entry.Entity.CreationDate == default(DateTime) ? now : entry.Entity.CreationDate;
-                    entry.Entity.CreateBy = string.IsNullOrWhiteSpace(entry.Entity.CreateBy) ? CurrentUserName : entry.Entity.CreateBy;
-                    entry.Entity.ModifiedBy = string.IsNullOrWhiteSpace(entry.Entity.ModifiedBy) ? CurrentUserName : entry.Entity.ModifiedBy;
+                    entry.Entity.CreationDate = entry.Entity.CreationDate == default ? now : entry.Entity.CreationDate;
+                    entry.Entity.CreateBy = string.IsNullOrWhiteSpace(entry.Entity.CreateBy) ? CurrentAuditUser : entry.Entity.CreateBy;
+                    entry.Entity.ModifiedBy = string.IsNullOrWhiteSpace(entry.Entity.ModifiedBy) ? CurrentAuditUser : entry.Entity.ModifiedBy;
                 }
-                if (entry.State == EntityState.Modified)
+                else if (entry.State == EntityState.Modified)
                 {
                     entry.Entity.ModificationDate = now;
-                    entry.Entity.ModifiedBy = CurrentUserName;
+                    entry.Entity.ModifiedBy = CurrentAuditUser;
                     entry.Property(x => x.CreationDate).IsModified = false;
                     entry.Property(x => x.CreateBy).IsModified = false;
                 }
             }
         }
+
+        private string CurrentAuditUser =>
+            string.IsNullOrWhiteSpace(_currentUserService?.Username) ? CurrentUserName : _currentUserService.Username;
     }
 }

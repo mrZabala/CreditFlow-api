@@ -1,10 +1,9 @@
 ﻿using CreditFlow.BussinesLogic.Dtos.LoanProducts;
 using CreditFlow.BussinesLogic.Services.Abstract;
+using CreditFlow.Common.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace CreditFlow.Controllers
 {
@@ -35,7 +34,7 @@ namespace CreditFlow.Controllers
         }
 
         [HttpPost]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Policy = SecurityPolicies.AdminOnly)]
         public async Task<IActionResult> Create([FromBody] CreateLoanProductDto dto, CancellationToken cancellationToken = default)
         {
             var created = await _loanProductService.CreateAsync(dto, GetCurrentUsername(), cancellationToken);
@@ -43,7 +42,7 @@ namespace CreditFlow.Controllers
         }
 
         [HttpPut("{id:int}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Policy = SecurityPolicies.AdminOnly)]
         public async Task<IActionResult> Update(int id, [FromBody] UpdateLoanProductDto dto, CancellationToken cancellationToken = default)
         {
             var updated = await _loanProductService.UpdateAsync(id, dto, GetCurrentUsername(), cancellationToken);
@@ -51,7 +50,7 @@ namespace CreditFlow.Controllers
         }
 
         [HttpDelete("{id:int}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Policy = SecurityPolicies.AdminOnly)]
         public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken = default)
         {
             await _loanProductService.DeleteAsync(id, GetCurrentUsername(), cancellationToken);

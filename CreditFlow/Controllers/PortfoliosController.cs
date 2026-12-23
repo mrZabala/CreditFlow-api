@@ -1,0 +1,45 @@
+using CreditFlow.BussinesLogic.Dtos.Portfolios;
+using CreditFlow.BussinesLogic.Services.Abstract;
+using CreditFlow.Common.Constants;
+using CreditFlow.Common.Enums;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CreditFlow.Controllers
+{
+    [ApiController]
+    [Route("api/portfolios")]
+    [Authorize]
+    public class PortfoliosController : ControllerBase
+    {
+        private readonly IPortfolioService _service;
+        public PortfoliosController(IPortfolioService service) => _service = service;
+
+        [HttpPost("preview"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public Task<PortfolioPreviewResponseDto> Preview(IFormFile file, CancellationToken cancellationToken) => _service.PreviewAsync(file, cancellationToken);
+        [HttpPost("import"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public Task<PortfolioBatchDto> Import(IFormFile file, [FromForm] string name, [FromForm] string sourceEntity, [FromForm] string currency, [FromForm] PortfolioCollectionType collectionType, [FromForm] string? columnMappingJson, CancellationToken cancellationToken) => _service.ImportAsync(file, name, sourceEntity, currency, collectionType, columnMappingJson, cancellationToken);
+        [HttpGet("paged"), Authorize(Policy = SecurityPolicies.CanViewAllPortfolios)]
+        public Task<CreditFlow.Common.Models.PagedResponseDto<PortfolioBatchDto>> Paged([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20, [FromQuery] string? search = null, CancellationToken cancellationToken = default) => _service.GetPagedAsync(pageNumber, pageSize, search, cancellationToken);
+        [HttpGet("mapping-templates"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public Task<IReadOnlyList<PortfolioMappingTemplateDto>> Templates(CancellationToken cancellationToken) => _service.GetTemplatesAsync(cancellationToken);
+        [HttpDelete("mapping-templates/{id:int}"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public async Task<IActionResult> DeleteTemplate(int id, CancellationToken cancellationToken) { await _service.DeleteTemplateAsync(id, cancellationToken); return NoContent(); }
+        [HttpGet("{id:int}"), Authorize(Policy = SecurityPolicies.CanViewAllPortfolios)]
+        public Task<PortfolioBatchDto> Get(int id, CancellationToken cancellationToken) => _service.GetAsync(id, cancellationToken);
+        [HttpGet("{id:int}/accounts"), Authorize(Policy = SecurityPolicies.CanViewAllPortfolios)]
+        public Task<CreditFlow.Common.Models.PagedResponseDto<PortfolioAccountDto>> Accounts(int id, [FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20, [FromQuery] string? search = null, CancellationToken cancellationToken = default) => _service.GetAccountsAsync(id, pageNumber, pageSize, search, cancellationToken);
+        [HttpPost("{id:int}/assign"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public Task<AssignPortfolioResponseDto> Assign(int id, AssignPortfolioRequestDto request, CancellationToken cancellationToken) => _service.AssignAsync(id, request, cancellationToken);
+        [HttpPatch("{id:int}/archive"), Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public async Task<IActionResult> Archive(int id, CancellationToken cancellationToken) { await _service.ArchiveAsync(id, cancellationToken); return NoContent(); }
+        [HttpGet("my-summary"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
+        public Task<MyPortfolioSummaryDto> MySummary(CancellationToken cancellationToken) => _service.GetMySummaryAsync(cancellationToken);
+        [HttpGet("my-assignments"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
+        public Task<CreditFlow.Common.Models.PagedResponseDto<PortfolioAccountDto>> MyAssignments([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20, [FromQuery] string? search = null, CancellationToken cancellationToken = default) => _service.GetMyAssignmentsAsync(pageNumber, pageSize, search, cancellationToken);
+        [HttpGet("accounts/{accountId:int}/actions")]
+        public Task<IReadOnlyList<PortfolioAccountActionDto>> Actions(int accountId, CancellationToken cancellationToken) => _service.GetActionsAsync(accountId, cancellationToken);
+        [HttpPost("accounts/{accountId:int}/actions"), Authorize(Policy = SecurityPolicies.CanManageCollections)]
+        public Task<PortfolioAccountActionDto> AddAction(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken) => _service.AddActionAsync(accountId, request, cancellationToken);
+    }
+}

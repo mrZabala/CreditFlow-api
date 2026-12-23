@@ -1,13 +1,15 @@
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using CreditFlow.BussinesLogic.Dtos.Loans;
+using CreditFlow.Common.Enums;
+using CreditFlow.Common.Models;
 namespace CreditFlow.BussinesLogic.Services.Abstract
 {
-    public interface ILoanService 
-    { 
-        Task<LoanResponseDto> GetByIdAsync(int id, CancellationToken cancellationToken = default);
-        Task<IReadOnlyList<LoanResponseDto>> GetAllAsync(CancellationToken cancellationToken = default); 
-        Task<LoanResponseDto> CreateAsync(CreateLoanDto request, CancellationToken cancellationToken = default); 
+    public interface ILoanService
+    {
+        Task<LoanDetailResponseDto> GetByIdAsync(int id, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<LoanResponseDto>> GetAllAsync(CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<LoanResponseDto>> GetByClientIdAsync(int clientId, CancellationToken cancellationToken = default);
+        Task<LoanDetailResponseDto> CreateAsync(CreateLoanDto request, string currentUser, CancellationToken cancellationToken = default);
+        Task<LoanSimulationResponseDto> SimulateAsync(SimulateLoanDto request, CancellationToken cancellationToken = default);
+        Task<PagedResponseDto<LoanResponseDto>> GetPagedAsync(PagedRequestDto request, LoanStatus? status = null, int? clientId = null, CancellationToken cancellationToken = default);
     }
 }
