@@ -24,6 +24,12 @@ namespace CreditFlow.Domain.Entities
         public decimal PaidAmount { get; set; }
         public int DaysPastDue { get; set; }
         public PortfolioAccountStatus Status { get; set; } = PortfolioAccountStatus.Pending;
+        public CaseLifecycleStatus LifecycleStatus { get; set; } = CaseLifecycleStatus.New;
+        public DateTime? ReturnedAt { get; set; }
+        public string? ReturnedReason { get; set; }
+        public DateTime? ReopenedAt { get; set; }
+        public string? ReopenedBy { get; set; }
+        public string? ReopenReason { get; set; }
         public int? AssignedCollectorId { get; set; }
         public User? AssignedCollector { get; set; }
         public DateTime? AssignedAt { get; set; }

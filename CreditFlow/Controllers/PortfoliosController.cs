@@ -61,5 +61,19 @@ namespace CreditFlow.Controllers
         public Task<PortfolioAccountPaymentDto> RegisterPayment(int accountId, RegisterAccountPaymentRequestDto request, CancellationToken cancellationToken) => _service.RegisterAccountPaymentAsync(accountId, request, cancellationToken);
         [HttpPost("accounts/payments/{paymentId:int}/reverse"), Authorize(Policy = SecurityPolicies.AdminOnly)]
         public Task<PortfolioAccountPaymentDto> ReversePayment(int paymentId, [FromQuery] string reason, CancellationToken cancellationToken) => _service.ReverseAccountPaymentAsync(paymentId, reason, cancellationToken);
+        [HttpPost("accounts/{accountId:int}/status"), Authorize(Policy = SecurityPolicies.CanManageCollections)]
+        public Task<PortfolioAccountDto> TransitionStatus(int accountId, TransitionCaseStatusRequestDto request, CancellationToken cancellationToken) => _service.TransitionLifecycleStatusAsync(accountId, request, cancellationToken);
+        [HttpPost("accounts/{accountId:int}/reopen"), Authorize(Policy = SecurityPolicies.AdminOnly)]
+        public Task<PortfolioAccountDto> ReopenCase(int accountId, ReopenCaseRequestDto request, CancellationToken cancellationToken) => _service.ReopenCaseAsync(accountId, request, cancellationToken);
+        [HttpGet("pending-approvals"), Authorize(Policy = SecurityPolicies.AdminOnly)]
+        public Task<IReadOnlyList<PortfolioPaymentPlanDto>> PendingApprovals(CancellationToken cancellationToken) => _service.GetPendingApprovalsAsync(cancellationToken);
+        [HttpPost("payment-plans/{planId:int}/approve"), Authorize(Policy = SecurityPolicies.AdminOnly)]
+        public Task<PortfolioPaymentPlanDto> ApprovePlan(int planId, CancellationToken cancellationToken) => _service.ApprovePaymentPlanAsync(planId, cancellationToken);
+        [HttpPost("payment-plans/{planId:int}/reject"), Authorize(Policy = SecurityPolicies.AdminOnly)]
+        public Task<PortfolioPaymentPlanDto> RejectPlan(int planId, RejectPaymentPlanRequestDto request, CancellationToken cancellationToken) => _service.RejectPaymentPlanAsync(planId, request.Reason, cancellationToken);
+        [HttpGet("audit-logs"), Authorize(Policy = SecurityPolicies.AdminOnly)]
+        public Task<IReadOnlyList<PortfolioAuditLogDto>> AuditLogs([FromQuery] int take = 50, CancellationToken cancellationToken = default) => _service.GetAuditLogsAsync(take, cancellationToken);
+        [HttpGet("stale-cases"), Authorize(Policy = SecurityPolicies.AdminOnly)]
+        public Task<IReadOnlyList<StaleCaseAlertDto>> StaleCases(CancellationToken cancellationToken) => _service.GetStaleCasesAsync(cancellationToken);
     }
 }

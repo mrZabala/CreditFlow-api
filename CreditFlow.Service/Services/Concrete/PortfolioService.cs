@@ -22,7 +22,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         private const long MaxFileSize = 20 * 1024 * 1024;
         private readonly CreditFlowDbContext _context;
         private readonly ICurrentUserService _currentUser;
-        public PortfolioService(CreditFlowDbContext context, ICurrentUserService currentUser) { _context = context; _currentUser = currentUser; }
+        private readonly IAttendanceService _attendanceService;
+        public PortfolioService(CreditFlowDbContext context, ICurrentUserService currentUser, IAttendanceService attendanceService) { _context = context; _currentUser = currentUser; _attendanceService = attendanceService; }
 
         public async Task<PortfolioPreviewResponseDto> PreviewAsync(IFormFile file, CancellationToken cancellationToken = default)
         {
@@ -72,18 +73,25 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             {
                 q = quickFilter.Trim().ToLowerInvariant() switch
                 {
-                    "managed" => q.Where(x => x.LastActionDate != null || x.Status != PortfolioAccountStatus.Pending),
+                    "new" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.New),
+                    "in_progress" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.InProgress),
+                    "managed" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.Managed || (x.LastActionDate != null && x.LifecycleStatus == CaseLifecycleStatus.New)),
+                    "completed" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.Completed || x.Status == PortfolioAccountStatus.Paid),
+                    "written_off" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.WrittenOff),
+                    "returned" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.Returned),
                     "in_payment" => q.Where(x =>
+                        x.LifecycleStatus != CaseLifecycleStatus.Completed &&
+                        x.LifecycleStatus != CaseLifecycleStatus.Returned &&
                         x.Status != PortfolioAccountStatus.Paid &&
                         (x.Status == PortfolioAccountStatus.PaymentAgreement ||
                          x.Status == PortfolioAccountStatus.PromiseToPay ||
                          x.PaidAmount > 0m ||
-                         x.PaymentPlans.Any(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active))),
-                    "overdue_promises" => q.Where(x => x.Status != PortfolioAccountStatus.Paid && x.NextPromiseDate != null && x.NextPromiseDate < tomorrow),
-                    "pending_today" => q.Where(x => x.Status != PortfolioAccountStatus.Paid && (x.LastActionDate == null || x.LastActionDate < today)),
+                         x.PaymentPlans.Any(p => !p.IsDeleted && (p.Status == PaymentPlanStatus.Active || p.Status == PaymentPlanStatus.PendingApproval)))),
+                    "overdue_promises" => q.Where(x => x.LifecycleStatus != CaseLifecycleStatus.Returned && x.Status != PortfolioAccountStatus.Paid && x.NextPromiseDate != null && x.NextPromiseDate < tomorrow),
+                    "pending_today" => q.Where(x => x.LifecycleStatus != CaseLifecycleStatus.Returned && x.Status != PortfolioAccountStatus.Paid && (x.LastActionDate == null || x.LastActionDate < today)),
                     "promises" => q.Where(x => x.Status == PortfolioAccountStatus.PromiseToPay),
-                    "uncontacted" => q.Where(x => x.Status == PortfolioAccountStatus.Pending && x.LastActionDate == null),
-                    "paid" => q.Where(x => x.Status == PortfolioAccountStatus.Paid),
+                    "uncontacted" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.New && x.LastActionDate == null),
+                    "paid" => q.Where(x => x.LifecycleStatus == CaseLifecycleStatus.Completed || x.Status == PortfolioAccountStatus.Paid),
                     _ => q
                 };
             }
@@ -125,6 +133,13 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
             var q = _context.PortfolioAccounts.AsNoTracking().Where(x => x.TenantId == tenantId && x.AssignedCollectorId == id);
             var totalAssigned = await q.CountAsync(cancellationToken);
+            var newCount = await q.CountAsync(x => x.LifecycleStatus == CaseLifecycleStatus.New, cancellationToken);
+            var inProgressCount = await q.CountAsync(x => x.LifecycleStatus == CaseLifecycleStatus.InProgress, cancellationToken);
+            var managedCount = await q.CountAsync(x => x.LifecycleStatus == CaseLifecycleStatus.Managed, cancellationToken);
+            var completedCount = await q.CountAsync(x => x.LifecycleStatus == CaseLifecycleStatus.Completed || x.Status == PortfolioAccountStatus.Paid, cancellationToken);
+            var writtenOffCount = await q.CountAsync(x => x.LifecycleStatus == CaseLifecycleStatus.WrittenOff, cancellationToken);
+            var returnedCount = await q.CountAsync(x => x.LifecycleStatus == CaseLifecycleStatus.Returned, cancellationToken);
+            var maxDiscountPct = await GetCollectorMaxDiscountPercentageAsync(tenantId, cancellationToken);
             var pendingCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Pending, cancellationToken);
             var contactedCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Contacted, cancellationToken);
             var promiseToPayCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.PromiseToPay, cancellationToken);
@@ -194,6 +209,12 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return new()
             {
                 TotalAssigned = totalAssigned,
+                NewCount = newCount,
+                InProgressCount = inProgressCount,
+                ManagedCount = managedCount,
+                CompletedCount = completedCount,
+                WrittenOffCount = writtenOffCount,
+                ReturnedCount = returnedCount,
                 PendingCount = pendingCount,
                 ContactedCount = contactedCount,
                 PromiseToPayCount = promiseToPayCount,
@@ -203,6 +224,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 PromisesTodayCount = promisesTodayCount,
                 UncontactedCount = uncontactedCount,
                 EffectivenessRate = effectivenessRate,
+                CollectorMaxDiscountPercentage = maxDiscountPct,
                 AttendedClientsCount = attendedClientsCount,
                 TargetClientsCount = activeGoal?.TargetClientsCount ?? totalAssigned,
                 TotalAssignedDebt = totalAssignedDebt,
@@ -301,8 +323,10 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var account = await _context.PortfolioAccounts
                 .FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == tenantId, cancellationToken) ?? throw NotFound();
 
+            var previousCollector = account.AssignedCollectorId?.ToString() ?? "Unassigned";
             account.AssignedCollectorId = collector.Id;
             account.AssignedAt = DateTime.UtcNow;
+            AddAudit(tenantId, account.Id, "CaseReassigned", previousCollector, collector.Username, $"Caso reasignado al gestor {collector.FullName}.");
             await _context.SaveChangesAsync(cancellationToken);
 
             return await _context.PortfolioAccounts.AsNoTracking()
@@ -328,8 +352,10 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var now = DateTime.UtcNow;
             foreach (var acc in accounts)
             {
+                var prev = acc.AssignedCollectorId?.ToString() ?? "Unassigned";
                 acc.AssignedCollectorId = collector.Id;
                 acc.AssignedAt = now;
+                AddAudit(tenantId, acc.Id, "CaseReassigned", prev, collector.Username, $"Reasignación masiva al gestor {collector.FullName}.");
             }
             await _context.SaveChangesAsync(cancellationToken);
             return accounts.Count;
@@ -344,7 +370,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
             var plan = await _context.PortfolioPaymentPlans.AsNoTracking()
                 .Include(x => x.Installments)
-                .Where(x => x.TenantId == tenantId && x.PortfolioAccountId == accountId && !x.IsDeleted && x.Status == PaymentPlanStatus.Active)
+                .Include(x => x.PortfolioAccount).ThenInclude(a => a.PortfolioBatch)
+                .Where(x => x.TenantId == tenantId && x.PortfolioAccountId == accountId && !x.IsDeleted && (x.Status == PaymentPlanStatus.Active || x.Status == PaymentPlanStatus.PendingApproval || x.Status == PaymentPlanStatus.Broken))
                 .OrderByDescending(x => x.CreationDate)
                 .FirstOrDefaultAsync(cancellationToken);
 
@@ -360,6 +387,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 .Include(x => x.PortfolioBatch)
                 .FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == tenantId, cancellationToken) ?? throw NotFound();
             EnsureCollectorOwnsAccount(account);
+            EnsureCaseNotReturnedForCollector(account);
+            await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken);
 
             if (request.AgreedTotalAmount <= 0)
                 throw new BusinessException("PLAN_001", "El monto acordado debe ser mayor que cero.", HttpStatusCode.BadRequest);
@@ -370,8 +399,15 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             if (request.FirstDueDate == default || request.FirstDueDate.Date < DateTime.UtcNow.Date)
                 throw new BusinessException("PLAN_004", "La fecha del primer pago debe ser hoy o futura.", HttpStatusCode.BadRequest);
 
+            var currentRemaining = Math.Max(0m, account.TotalDebt - account.PaidAmount);
+            var referenceDebt = currentRemaining > 0 ? currentRemaining : account.TotalDebt;
+            var discountAmount = Math.Max(0m, Math.Round(referenceDebt - request.AgreedTotalAmount, 2, MidpointRounding.AwayFromZero));
+            var discountPct = referenceDebt > 0 ? Math.Round((discountAmount / referenceDebt) * 100m, 2, MidpointRounding.AwayFromZero) : 0m;
+            var maxCollectorDiscount = await GetCollectorMaxDiscountPercentageAsync(tenantId, cancellationToken);
+            var needsApproval = _currentUser.Role == AppRoles.Collector && discountPct > maxCollectorDiscount;
+
             var previousActive = await _context.PortfolioPaymentPlans
-                .Where(x => x.TenantId == tenantId && x.PortfolioAccountId == accountId && !x.IsDeleted && x.Status == PaymentPlanStatus.Active)
+                .Where(x => x.TenantId == tenantId && x.PortfolioAccountId == accountId && !x.IsDeleted && (x.Status == PaymentPlanStatus.Active || x.Status == PaymentPlanStatus.PendingApproval))
                 .ToListAsync(cancellationToken);
             foreach (var old in previousActive)
                 old.Status = PaymentPlanStatus.Cancelled;
@@ -385,10 +421,14 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 PortfolioAccountId = accountId,
                 AgreedTotalAmount = Math.Round(request.AgreedTotalAmount, 2, MidpointRounding.AwayFromZero),
                 DownPaymentAmount = Math.Round(request.DownPaymentAmount, 2, MidpointRounding.AwayFromZero),
+                DiscountAmount = discountAmount,
+                DiscountPercentage = discountPct,
                 InstallmentsCount = request.InstallmentsCount,
                 Frequency = request.Frequency,
                 FirstDueDate = request.FirstDueDate.Date,
-                Status = PaymentPlanStatus.Active,
+                Status = needsApproval ? PaymentPlanStatus.PendingApproval : PaymentPlanStatus.Active,
+                ApprovedBy = needsApproval ? null : _currentUser.Username,
+                ApprovedAt = needsApproval ? null : DateTime.UtcNow,
                 Notes = request.Notes?.Trim(),
                 CreatedByUserId = userId,
                 Active = true
@@ -419,6 +459,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             }
 
             account.Status = PortfolioAccountStatus.PaymentAgreement;
+            if (account.LifecycleStatus is CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress)
+                account.LifecycleStatus = CaseLifecycleStatus.Managed;
             account.LastActionDate = DateTime.UtcNow;
             account.NextPromiseDate = plan.FirstDueDate;
             account.NextPromiseAmount = plan.Installments.First().ScheduledAmount;
@@ -426,6 +468,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress;
 
             _context.PortfolioPaymentPlans.Add(plan);
+            AddAudit(tenantId, accountId, needsApproval ? "PaymentPlanPendingApproval" : "PaymentPlanCreated", null, $"{plan.InstallmentsCount}x ({plan.AgreedTotalAmount:N2}, desc {discountPct:N1}%)", needsApproval ? $"Descuento ({discountPct:N1}%) supera tope del gestor ({maxCollectorDiscount:N1}%). Pendiente de Supervisor." : "Plan de pago creado.");
             _context.PortfolioAccountActions.Add(new PortfolioAccountAction
             {
                 TenantId = tenantId,
@@ -464,6 +507,9 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     Amount = x.Amount,
                     PaymentMethod = x.PaymentMethod,
                     ReferenceNumber = x.ReferenceNumber,
+                    EvidenceFileName = x.EvidenceFileName,
+                    EvidenceContentType = x.EvidenceContentType,
+                    EvidenceDataBase64 = x.EvidenceDataBase64,
                     Notes = x.Notes,
                     IsReversed = x.IsReversed,
                     ReversalReason = x.ReversalReason,
@@ -484,6 +530,11 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 .Include(x => x.PortfolioBatch)
                 .FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == tenantId, cancellationToken) ?? throw NotFound();
             EnsureCollectorOwnsAccount(account);
+            EnsureCaseNotReturnedForCollector(account);
+            await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken);
+
+            if (!string.IsNullOrWhiteSpace(request.EvidenceDataBase64) && request.EvidenceDataBase64.Length > 7_000_000)
+                throw new BusinessException("PAY_EVIDENCE_001", "El comprobante adjunto no debe exceder 5 MB.", HttpStatusCode.BadRequest);
 
             if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
             {
@@ -535,6 +586,9 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     PaymentMethod = request.PaymentMethod,
                     ReferenceNumber = request.ReferenceNumber?.Trim(),
                     IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim(),
+                    EvidenceFileName = request.EvidenceFileName?.Trim(),
+                    EvidenceContentType = request.EvidenceContentType?.Trim(),
+                    EvidenceDataBase64 = request.EvidenceDataBase64,
                     Notes = request.Notes?.Trim(),
                     CreatedByUserId = userId,
                     Active = true
@@ -583,13 +637,17 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 if (account.PaidAmount >= targetTotal || (activePlan != null && activePlan.Status == PaymentPlanStatus.Completed))
                 {
                     account.Status = PortfolioAccountStatus.Paid;
+                    account.LifecycleStatus = CaseLifecycleStatus.Completed;
                     account.NextPromiseDate = null;
                     account.NextPromiseAmount = null;
                 }
                 else
                 {
                     account.Status = PortfolioAccountStatus.PaymentAgreement;
+                    if (account.LifecycleStatus is CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress)
+                        account.LifecycleStatus = CaseLifecycleStatus.Managed;
                 }
+                AddAudit(tenantId, accountId, "PaymentRegistered", null, $"{payment.ReceiptNumber} ({paymentAmount:N2})", request.Notes ?? "Abono registrado al caso.");
 
                 if (account.PortfolioBatch.Status == PortfolioBatchStatus.Assigned)
                     account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress;
@@ -677,6 +735,9 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
                 if (account.Status == PortfolioAccountStatus.Paid)
                     account.Status = account.PaidAmount > 0 ? PortfolioAccountStatus.PaymentAgreement : PortfolioAccountStatus.Contacted;
+                if (account.LifecycleStatus == CaseLifecycleStatus.Completed)
+                    account.LifecycleStatus = CaseLifecycleStatus.Managed;
+                AddAudit(tenantId, account.Id, "PaymentReversed", payment.ReceiptNumber, "Reversed", reason.Trim());
 
                 await _context.SaveChangesAsync(cancellationToken);
                 await tx.CommitAsync(cancellationToken);
@@ -705,10 +766,234 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             }
         }
 
+        public async Task<PortfolioAccountDto> TransitionLifecycleStatusAsync(int accountId, TransitionCaseStatusRequestDto request, CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var account = await _context.PortfolioAccounts
+                .Include(x => x.PortfolioBatch)
+                .FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == tenantId, cancellationToken) ?? throw NotFound();
+            EnsureCollectorOwnsAccount(account);
+            await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken);
+
+            var isAdmin = _currentUser.Role is AppRoles.TenantAdmin or AppRoles.SuperAdmin;
+            var current = account.LifecycleStatus;
+            var next = request.NewStatus;
+
+            if (current == CaseLifecycleStatus.Returned)
+                throw new BusinessException("CASE_RETURNED_LOCKED", "Un caso Devuelto (Returned) solo puede reabrirse mediante la acción exclusiva de Supervisor (/reopen).", HttpStatusCode.Forbidden);
+
+            if (next == CaseLifecycleStatus.WrittenOff && !isAdmin)
+                throw new BusinessException("AUTH_FORBIDDEN", "Solo un Supervisor o TenantAdmin puede marcar un caso como Castigado (WrittenOff).", HttpStatusCode.Forbidden);
+
+            if (next == CaseLifecycleStatus.Returned && string.IsNullOrWhiteSpace(request.Reason))
+                throw new BusinessException("CASE_REASON_REQUIRED", "Debe indicar el motivo para devolver el caso.", HttpStatusCode.BadRequest);
+
+            account.LifecycleStatus = next;
+            account.LastActionDate = DateTime.UtcNow;
+
+            if (next == CaseLifecycleStatus.Returned)
+            {
+                account.ReturnedAt = DateTime.UtcNow;
+                account.ReturnedReason = request.Reason?.Trim();
+            }
+            else if (next == CaseLifecycleStatus.Completed)
+            {
+                account.Status = PortfolioAccountStatus.Paid;
+            }
+            else if (next == CaseLifecycleStatus.WrittenOff)
+            {
+                account.Status = PortfolioAccountStatus.LegalEscalation;
+            }
+
+            AddAudit(tenantId, accountId, next == CaseLifecycleStatus.Returned ? "CaseReturned" : next == CaseLifecycleStatus.WrittenOff ? "CaseWrittenOff" : "CaseStatusChanged", current.ToString(), next.ToString(), request.Reason?.Trim() ?? $"Transición de estado a {next}.");
+            await _context.SaveChangesAsync(cancellationToken);
+
+            return await _context.PortfolioAccounts.AsNoTracking()
+                .Where(x => x.Id == accountId)
+                .Select(MapAccountExpression())
+                .FirstAsync(cancellationToken);
+        }
+
+        public async Task<PortfolioAccountDto> ReopenCaseAsync(int accountId, ReopenCaseRequestDto request, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(request.Reason))
+                throw new BusinessException("CASE_REOPEN_REASON", "El motivo de reapertura es obligatorio.", HttpStatusCode.BadRequest);
+
+            if (request.TargetStatus is not (CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress))
+                throw new BusinessException("CASE_REOPEN_TARGET", "Un caso devuelto solo puede reabrirse a estado New o InProgress.", HttpStatusCode.BadRequest);
+
+            var tenantId = RequireTenant();
+            var account = await _context.PortfolioAccounts
+                .FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == tenantId, cancellationToken) ?? throw NotFound();
+
+            if (account.LifecycleStatus != CaseLifecycleStatus.Returned)
+                throw new BusinessException("CASE_NOT_RETURNED", "Solo los casos en estado Devuelto (Returned) requieren reapertura.", HttpStatusCode.BadRequest);
+
+            var prev = account.LifecycleStatus.ToString();
+            account.LifecycleStatus = request.TargetStatus;
+            account.ReopenedAt = DateTime.UtcNow;
+            account.ReopenedBy = _currentUser.Username;
+            account.ReopenReason = request.Reason.Trim();
+
+            AddAudit(tenantId, accountId, "CaseReopened", prev, request.TargetStatus.ToString(), request.Reason.Trim());
+            await _context.SaveChangesAsync(cancellationToken);
+
+            return await _context.PortfolioAccounts.AsNoTracking()
+                .Where(x => x.Id == accountId)
+                .Select(MapAccountExpression())
+                .FirstAsync(cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<PortfolioPaymentPlanDto>> GetPendingApprovalsAsync(CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var plans = await _context.PortfolioPaymentPlans.AsNoTracking()
+                .Include(x => x.Installments)
+                .Include(x => x.PortfolioAccount).ThenInclude(a => a.PortfolioBatch)
+                .Where(x => x.TenantId == tenantId && !x.IsDeleted && x.Status == PaymentPlanStatus.PendingApproval)
+                .OrderByDescending(x => x.CreationDate)
+                .ToListAsync(cancellationToken);
+
+            return plans.Select(MapPlan).ToList();
+        }
+
+        public async Task<PortfolioPaymentPlanDto> ApprovePaymentPlanAsync(int planId, CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var plan = await _context.PortfolioPaymentPlans
+                .Include(x => x.Installments)
+                .Include(x => x.PortfolioAccount).ThenInclude(a => a.PortfolioBatch)
+                .FirstOrDefaultAsync(x => x.Id == planId && x.TenantId == tenantId && !x.IsDeleted, cancellationToken)
+                ?? throw new BusinessException("PLAN_404", "Plan de pago no encontrado.", HttpStatusCode.NotFound);
+
+            if (plan.Status != PaymentPlanStatus.PendingApproval)
+                throw new BusinessException("PLAN_STATE", "El plan no está pendiente de aprobación.", HttpStatusCode.BadRequest);
+
+            plan.Status = PaymentPlanStatus.Active;
+            plan.ApprovedBy = _currentUser.Username;
+            plan.ApprovedAt = DateTime.UtcNow;
+            plan.PortfolioAccount.Status = PortfolioAccountStatus.PaymentAgreement;
+            AddAudit(tenantId, plan.PortfolioAccountId, "PaymentPlanApproved", nameof(PaymentPlanStatus.PendingApproval), nameof(PaymentPlanStatus.Active), $"Plan #{plan.Id} aprobado (descuento {plan.DiscountPercentage:N1}%).");
+            await _context.SaveChangesAsync(cancellationToken);
+            return MapPlan(plan);
+        }
+
+        public async Task<PortfolioPaymentPlanDto> RejectPaymentPlanAsync(int planId, string reason, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(reason))
+                throw new BusinessException("PLAN_REJECT_REASON", "El motivo de rechazo es obligatorio.", HttpStatusCode.BadRequest);
+
+            var tenantId = RequireTenant();
+            var plan = await _context.PortfolioPaymentPlans
+                .Include(x => x.Installments)
+                .Include(x => x.PortfolioAccount).ThenInclude(a => a.PortfolioBatch)
+                .FirstOrDefaultAsync(x => x.Id == planId && x.TenantId == tenantId && !x.IsDeleted, cancellationToken)
+                ?? throw new BusinessException("PLAN_404", "Plan de pago no encontrado.", HttpStatusCode.NotFound);
+
+            if (plan.Status != PaymentPlanStatus.PendingApproval)
+                throw new BusinessException("PLAN_STATE", "El plan no está pendiente de aprobación.", HttpStatusCode.BadRequest);
+
+            plan.Status = PaymentPlanStatus.Cancelled;
+            plan.RejectionReason = reason.Trim();
+            AddAudit(tenantId, plan.PortfolioAccountId, "PaymentPlanRejected", nameof(PaymentPlanStatus.PendingApproval), nameof(PaymentPlanStatus.Cancelled), reason.Trim());
+            await _context.SaveChangesAsync(cancellationToken);
+            return MapPlan(plan);
+        }
+
+        public async Task<IReadOnlyList<PortfolioAuditLogDto>> GetAuditLogsAsync(int take = 50, CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var limit = Math.Clamp(take, 1, 200);
+            return await _context.PortfolioAuditLogs.AsNoTracking()
+                .Include(x => x.PortfolioAccount)
+                .Where(x => x.TenantId == tenantId && !x.IsDeleted)
+                .OrderByDescending(x => x.PerformedAt)
+                .Take(limit)
+                .Select(x => new PortfolioAuditLogDto
+                {
+                    Id = x.Id,
+                    PortfolioAccountId = x.PortfolioAccountId,
+                    DebtorName = x.PortfolioAccount != null ? x.PortfolioAccount.DebtorName : null,
+                    ActionType = x.ActionType,
+                    PreviousValue = x.PreviousValue,
+                    NewValue = x.NewValue,
+                    Reason = x.Reason,
+                    PerformedBy = x.PerformedBy,
+                    PerformedAt = x.PerformedAt
+                })
+                .ToListAsync(cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<StaleCaseAlertDto>> GetStaleCasesAsync(CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var thresholdSetting = await _context.SystemSettings.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.TenantId == tenantId && x.Key == "StaleCaseThresholdDays" && x.Active && !x.IsDeleted, cancellationToken);
+            var thresholdDays = thresholdSetting != null && int.TryParse(thresholdSetting.Value, out var d) && d > 0 ? d : 7;
+            var cutoff = DateTime.UtcNow.Date.AddDays(-thresholdDays);
+            var today = DateTime.UtcNow.Date;
+
+            var stale = await _context.PortfolioAccounts.AsNoTracking()
+                .Include(x => x.AssignedCollector)
+                .Include(x => x.PortfolioBatch)
+                .Where(x =>
+                    x.TenantId == tenantId &&
+                    x.AssignedCollectorId != null &&
+                    x.LifecycleStatus != CaseLifecycleStatus.Completed &&
+                    x.LifecycleStatus != CaseLifecycleStatus.WrittenOff &&
+                    x.LifecycleStatus != CaseLifecycleStatus.Returned &&
+                    x.Status != PortfolioAccountStatus.Paid &&
+                    ((x.LastActionDate != null && x.LastActionDate < cutoff) || (x.LastActionDate == null && x.AssignedAt != null && x.AssignedAt < cutoff)))
+                .OrderBy(x => x.LastActionDate ?? x.AssignedAt)
+                .Take(25)
+                .ToListAsync(cancellationToken);
+
+            return stale.Select(x => new StaleCaseAlertDto
+            {
+                PortfolioAccountId = x.Id,
+                DebtorName = x.DebtorName,
+                ExternalAccountNumber = x.ExternalAccountNumber,
+                AssignedCollectorName = x.AssignedCollector?.FullName,
+                RemainingBalance = Math.Max(0m, x.TotalDebt - x.PaidAmount),
+                Currency = x.PortfolioBatch.Currency,
+                LastActionDate = x.LastActionDate,
+                DaysWithoutContact = (today - (x.LastActionDate ?? x.AssignedAt ?? x.CreationDate).Date).Days,
+                LifecycleStatus = x.LifecycleStatus
+            }).ToList();
+        }
+
+        private async Task<decimal> GetCollectorMaxDiscountPercentageAsync(int tenantId, CancellationToken cancellationToken)
+        {
+            var setting = await _context.SystemSettings.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.TenantId == tenantId && x.Key == "CollectorMaxDiscountPercentage" && x.Active && !x.IsDeleted, cancellationToken);
+            return setting != null && decimal.TryParse(setting.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var pct) && pct >= 0 ? pct : 15m;
+        }
+
+        private void AddAudit(int tenantId, int? accountId, string actionType, string? prev, string? next, string reason)
+        {
+            _context.PortfolioAuditLogs.Add(new PortfolioAuditLog
+            {
+                TenantId = tenantId,
+                PortfolioAccountId = accountId,
+                ActionType = actionType,
+                PreviousValue = prev,
+                NewValue = next,
+                Reason = string.IsNullOrWhiteSpace(reason) ? actionType : reason,
+                PerformedBy = string.IsNullOrWhiteSpace(_currentUser.Username) ? "system" : _currentUser.Username,
+                PerformedAt = DateTime.UtcNow
+            });
+        }
+
         private void EnsureCollectorOwnsAccount(PortfolioAccount account)
         {
             if (_currentUser.Role == AppRoles.Collector && account.AssignedCollectorId != RequireUser())
                 throw new BusinessException("AUTH_FORBIDDEN", "La cuenta no está asignada al gestor.", HttpStatusCode.Forbidden);
+        }
+
+        private void EnsureCaseNotReturnedForCollector(PortfolioAccount account)
+        {
+            if (account.LifecycleStatus == CaseLifecycleStatus.Returned && _currentUser.Role == AppRoles.Collector)
+                throw new BusinessException("CASE_RETURNED_LOCKED", "Este caso está en estado Devuelto (Returned) y solo un Supervisor puede reabrirlo.", HttpStatusCode.Forbidden);
         }
 
         private static PortfolioPaymentPlanDto MapPlan(PortfolioPaymentPlan plan)
@@ -718,12 +1003,20 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             {
                 Id = plan.Id,
                 PortfolioAccountId = plan.PortfolioAccountId,
+                DebtorName = plan.PortfolioAccount?.DebtorName ?? string.Empty,
+                ExternalAccountNumber = plan.PortfolioAccount?.ExternalAccountNumber ?? string.Empty,
+                Currency = plan.PortfolioAccount?.PortfolioBatch?.Currency ?? "DOP",
                 AgreedTotalAmount = plan.AgreedTotalAmount,
                 DownPaymentAmount = plan.DownPaymentAmount,
+                DiscountAmount = plan.DiscountAmount,
+                DiscountPercentage = plan.DiscountPercentage,
                 InstallmentsCount = plan.InstallmentsCount,
                 Frequency = plan.Frequency,
                 FirstDueDate = plan.FirstDueDate,
                 Status = plan.Status,
+                ApprovedBy = plan.ApprovedBy,
+                ApprovedAt = plan.ApprovedAt,
+                RejectionReason = plan.RejectionReason,
                 Notes = plan.Notes,
                 CreationDate = plan.CreationDate,
                 CreatedBy = plan.CreateBy,
@@ -745,7 +1038,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     .ToList()
             };
         }
-        public async Task<PortfolioAccountActionDto> AddActionAsync(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken = default) { var account = await _context.PortfolioAccounts.Include(x => x.PortfolioBatch).FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); if (_currentUser.Role == AppRoles.Collector && account.AssignedCollectorId != RequireUser()) throw new BusinessException("AUTH_FORBIDDEN", "La cuenta no está asignada al gestor.", HttpStatusCode.Forbidden); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromiseDate <= DateTime.UtcNow) throw new BusinessException("COLL_001", "La fecha de promesa debe ser futura.", HttpStatusCode.BadRequest); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromisedAmount <= 0) throw new BusinessException("COLL_002", "El monto prometido debe ser positivo.", HttpStatusCode.BadRequest); var action = new PortfolioAccountAction { TenantId = account.TenantId, PortfolioAccountId = accountId, ActionDate = DateTime.UtcNow, Channel = request.Channel, Outcome = request.Outcome, ResultingStatus = request.NewStatus, Notes = request.Notes, PromiseDate = request.PromiseDate, PromisedAmount = request.PromisedAmount, CreatedByUserId = RequireUser() }; account.Status = request.NewStatus; account.LastActionDate = action.ActionDate; account.NextPromiseDate = request.PromiseDate; account.NextPromiseAmount = request.PromisedAmount; if (account.PortfolioBatch.Status == PortfolioBatchStatus.Assigned) account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress; _context.PortfolioAccountActions.Add(action); await _context.SaveChangesAsync(cancellationToken); if (await _context.PortfolioAccounts.Where(x => x.PortfolioBatchId == account.PortfolioBatchId).AllAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken)) { account.PortfolioBatch.Status = PortfolioBatchStatus.Completed; await _context.SaveChangesAsync(cancellationToken); } return new() { Id = action.Id, PortfolioAccountId = accountId, ActionDate = action.ActionDate, Channel = action.Channel, Outcome = action.Outcome, ResultingStatus = action.ResultingStatus, Notes = action.Notes, PromiseDate = action.PromiseDate, PromisedAmount = action.PromisedAmount, CreatedBy = _currentUser.Username }; }
+        public async Task<PortfolioAccountActionDto> AddActionAsync(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken = default) { var account = await _context.PortfolioAccounts.Include(x => x.PortfolioBatch).FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); EnsureCollectorOwnsAccount(account); EnsureCaseNotReturnedForCollector(account); await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromiseDate <= DateTime.UtcNow) throw new BusinessException("COLL_001", "La fecha de promesa debe ser futura.", HttpStatusCode.BadRequest); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromisedAmount <= 0) throw new BusinessException("COLL_002", "El monto prometido debe ser positivo.", HttpStatusCode.BadRequest); var action = new PortfolioAccountAction { TenantId = account.TenantId, PortfolioAccountId = accountId, ActionDate = DateTime.UtcNow, Channel = request.Channel, Outcome = request.Outcome, ResultingStatus = request.NewStatus, Notes = request.Notes, PromiseDate = request.PromiseDate, PromisedAmount = request.PromisedAmount, CreatedByUserId = RequireUser() }; account.Status = request.NewStatus; if (request.NewStatus == PortfolioAccountStatus.Paid) account.LifecycleStatus = CaseLifecycleStatus.Completed; else if (account.LifecycleStatus is CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress) account.LifecycleStatus = CaseLifecycleStatus.Managed; account.LastActionDate = action.ActionDate; account.NextPromiseDate = request.PromiseDate; account.NextPromiseAmount = request.PromisedAmount; if (account.PortfolioBatch.Status == PortfolioBatchStatus.Assigned) account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress; _context.PortfolioAccountActions.Add(action); await _context.SaveChangesAsync(cancellationToken); if (await _context.PortfolioAccounts.Where(x => x.PortfolioBatchId == account.PortfolioBatchId).AllAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken)) { account.PortfolioBatch.Status = PortfolioBatchStatus.Completed; await _context.SaveChangesAsync(cancellationToken); } return new() { Id = action.Id, PortfolioAccountId = accountId, ActionDate = action.ActionDate, Channel = action.Channel, Outcome = action.Outcome, ResultingStatus = action.ResultingStatus, Notes = action.Notes, PromiseDate = action.PromiseDate, PromisedAmount = action.PromisedAmount, CreatedBy = _currentUser.Username }; }
         public async Task<IReadOnlyList<PortfolioAccountActionDto>> GetActionsAsync(int accountId, CancellationToken cancellationToken = default) { var account = await _context.PortfolioAccounts.FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); if (_currentUser.Role == AppRoles.Collector && account.AssignedCollectorId != RequireUser()) throw new BusinessException("AUTH_FORBIDDEN", "La cuenta no está asignada al gestor.", HttpStatusCode.Forbidden); return await _context.PortfolioAccountActions.Where(x => x.PortfolioAccountId == accountId).OrderByDescending(x => x.ActionDate).Select(x => new PortfolioAccountActionDto { Id = x.Id, PortfolioAccountId = x.PortfolioAccountId, ActionDate = x.ActionDate, Channel = x.Channel, Outcome = x.Outcome, ResultingStatus = x.ResultingStatus, Notes = x.Notes, PromiseDate = x.PromiseDate, PromisedAmount = x.PromisedAmount, CreatedBy = x.CreateBy }).ToListAsync(cancellationToken); }
         public async Task ArchiveAsync(int id, CancellationToken cancellationToken = default) { var batch = await _context.PortfolioBatches.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); batch.IsDeleted = true; batch.Status = PortfolioBatchStatus.Archived; await _context.SaveChangesAsync(cancellationToken); }
         public async Task<IReadOnlyList<PortfolioMappingTemplateDto>> GetTemplatesAsync(CancellationToken cancellationToken = default) => await _context.PortfolioMappingTemplates.Where(x => x.TenantId == RequireTenant()).Select(x => new PortfolioMappingTemplateDto { Id = x.Id, Name = x.Name, SourceEntity = x.SourceEntity, Currency = x.Currency }).ToListAsync(cancellationToken);
@@ -760,6 +1053,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         private static decimal GetDebt(Dictionary<string, string> x) => decimal.TryParse(Get(x, "totaldebt", "deuda", "saldo", "balance", "monto"), NumberStyles.Any, CultureInfo.InvariantCulture, out var value) ? value : -1;
         private static string Get(Dictionary<string, string> x, params string[] keys) => keys.Select(Normalize).Select(k => x.TryGetValue(k, out var v) ? v : string.Empty).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? string.Empty;
         private static string? Find(IEnumerable<string> columns, params string[] keys) => columns.FirstOrDefault(c => keys.Contains(c)); private static string Normalize(string x) => x.Trim().ToLowerInvariant().Replace("á", "a").Replace("é", "e").Replace("í", "i").Replace("ó", "o").Replace("ú", "u").Replace(" ", "").Replace("_", "");
-        private static decimal GetDebtValue(PortfolioAccount x) => x.TotalDebt; private static PortfolioBatchDto Map(PortfolioBatch x) => new() { Id = x.Id, BatchCode = x.BatchCode, Name = x.Name, SourceEntity = x.SourceEntity, Currency = x.Currency, CollectionType = x.CollectionType, FileName = x.FileName, FileType = x.FileType, TotalRecords = x.TotalRecords, ValidRecords = x.ValidRecords, InvalidRecords = x.InvalidRecords, AssignedRecords = x.Accounts.Count(a => a.AssignedCollectorId.HasValue), UnassignedRecords = x.Accounts.Count(a => !a.AssignedCollectorId.HasValue), TotalDebtAmount = x.TotalDebtAmount, Status = x.Status, ImportedBy = x.ImportedBy, CreationDate = x.CreationDate }; private static System.Linq.Expressions.Expression<Func<PortfolioAccount, PortfolioAccountDto>> MapAccountExpression() => x => new PortfolioAccountDto { Id = x.Id, PortfolioBatchId = x.PortfolioBatchId, BatchCode = x.PortfolioBatch.BatchCode, BatchName = x.PortfolioBatch.Name, SourceEntity = x.PortfolioBatch.SourceEntity, Currency = x.PortfolioBatch.Currency, CollectionType = x.PortfolioBatch.CollectionType, ExternalAccountNumber = x.ExternalAccountNumber, DocumentNumber = x.DocumentNumber, DebtorName = x.DebtorName, Phone = x.Phone, SecondaryPhone = x.SecondaryPhone, Email = x.Email, Address = x.Address, ProductName = x.ProductName, PrincipalBalance = x.PrincipalBalance, InterestBalance = x.InterestBalance, LateFeeBalance = x.LateFeeBalance, TotalDebt = x.TotalDebt, PaidAmount = x.PaidAmount, RemainingBalance = x.TotalDebt - x.PaidAmount > 0 ? x.TotalDebt - x.PaidAmount : 0, DaysPastDue = x.DaysPastDue, Status = x.Status, AssignedCollectorId = x.AssignedCollectorId, AssignedCollectorName = x.AssignedCollector != null ? x.AssignedCollector.FullName : null, AssignedAt = x.AssignedAt, LastActionDate = x.LastActionDate, NextPromiseDate = x.NextPromiseDate, NextPromiseAmount = x.NextPromiseAmount, HasActivePaymentPlan = x.PaymentPlans.Any(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active), NextPlanDueDate = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (DateTime?)i.DueDate).FirstOrDefault(), NextPlanInstallmentAmount = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (decimal?)(i.ScheduledAmount - i.PaidAmount)).FirstOrDefault(), Notes = x.Notes }; private int RequireTenant() => _currentUser.TenantId ?? throw new BusinessException("TENANT_CONTEXT_REQUIRED", "El tenant activo es obligatorio.", HttpStatusCode.Forbidden); private int RequireUser() => _currentUser.UserId ?? throw new BusinessException("AUTH_REQUIRED", "El usuario autenticado es obligatorio.", HttpStatusCode.Unauthorized); private static BusinessException NotFound() => new("PORT_404", "Cartera o cuenta no encontrada.", HttpStatusCode.NotFound);
+        private static decimal GetDebtValue(PortfolioAccount x) => x.TotalDebt; private static PortfolioBatchDto Map(PortfolioBatch x) => new() { Id = x.Id, BatchCode = x.BatchCode, Name = x.Name, SourceEntity = x.SourceEntity, Currency = x.Currency, CollectionType = x.CollectionType, FileName = x.FileName, FileType = x.FileType, TotalRecords = x.TotalRecords, ValidRecords = x.ValidRecords, InvalidRecords = x.InvalidRecords, AssignedRecords = x.Accounts.Count(a => a.AssignedCollectorId.HasValue), UnassignedRecords = x.Accounts.Count(a => !a.AssignedCollectorId.HasValue), TotalDebtAmount = x.TotalDebtAmount, Status = x.Status, ImportedBy = x.ImportedBy, CreationDate = x.CreationDate }; private static System.Linq.Expressions.Expression<Func<PortfolioAccount, PortfolioAccountDto>> MapAccountExpression() => x => new PortfolioAccountDto { Id = x.Id, PortfolioBatchId = x.PortfolioBatchId, BatchCode = x.PortfolioBatch.BatchCode, BatchName = x.PortfolioBatch.Name, SourceEntity = x.PortfolioBatch.SourceEntity, Currency = x.PortfolioBatch.Currency, CollectionType = x.PortfolioBatch.CollectionType, ExternalAccountNumber = x.ExternalAccountNumber, DocumentNumber = x.DocumentNumber, DebtorName = x.DebtorName, Phone = x.Phone, SecondaryPhone = x.SecondaryPhone, Email = x.Email, Address = x.Address, ProductName = x.ProductName, PrincipalBalance = x.PrincipalBalance, InterestBalance = x.InterestBalance, LateFeeBalance = x.LateFeeBalance, TotalDebt = x.TotalDebt, PaidAmount = x.PaidAmount, RemainingBalance = x.TotalDebt - x.PaidAmount > 0 ? x.TotalDebt - x.PaidAmount : 0, DaysPastDue = x.DaysPastDue, Status = x.Status, LifecycleStatus = x.LifecycleStatus, ReturnedAt = x.ReturnedAt, ReturnedReason = x.ReturnedReason, ReopenedAt = x.ReopenedAt, ReopenedBy = x.ReopenedBy, ReopenReason = x.ReopenReason, AssignedCollectorId = x.AssignedCollectorId, AssignedCollectorName = x.AssignedCollector != null ? x.AssignedCollector.FullName : null, AssignedAt = x.AssignedAt, LastActionDate = x.LastActionDate, NextPromiseDate = x.NextPromiseDate, NextPromiseAmount = x.NextPromiseAmount, HasActivePaymentPlan = x.PaymentPlans.Any(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active), NextPlanDueDate = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (DateTime?)i.DueDate).FirstOrDefault(), NextPlanInstallmentAmount = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (decimal?)(i.ScheduledAmount - i.PaidAmount)).FirstOrDefault(), Notes = x.Notes }; private int RequireTenant() => _currentUser.TenantId ?? throw new BusinessException("TENANT_CONTEXT_REQUIRED", "El tenant activo es obligatorio.", HttpStatusCode.Forbidden); private int RequireUser() => _currentUser.UserId ?? throw new BusinessException("AUTH_REQUIRED", "El usuario autenticado es obligatorio.", HttpStatusCode.Unauthorized); private static BusinessException NotFound() => new("PORT_404", "Cartera o cuenta no encontrada.", HttpStatusCode.NotFound);
     }
 }

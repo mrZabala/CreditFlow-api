@@ -15,6 +15,11 @@ namespace CreditFlow.Domain.Entities
         public PaymentPlanFrequency Frequency { get; set; } = PaymentPlanFrequency.Monthly;
         public DateTime FirstDueDate { get; set; }
         public PaymentPlanStatus Status { get; set; } = PaymentPlanStatus.Active;
+        public decimal DiscountAmount { get; set; }
+        public decimal DiscountPercentage { get; set; }
+        public string? ApprovedBy { get; set; }
+        public DateTime? ApprovedAt { get; set; }
+        public string? RejectionReason { get; set; }
         public string? Notes { get; set; }
         public int CreatedByUserId { get; set; }
         public User CreatedByUser { get; set; } = null!;
@@ -49,11 +54,28 @@ namespace CreditFlow.Domain.Entities
         public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
         public string? ReferenceNumber { get; set; }
         public string? IdempotencyKey { get; set; }
+        public string? EvidenceFileName { get; set; }
+        public string? EvidenceContentType { get; set; }
+        public string? EvidenceDataBase64 { get; set; }
         public string? Notes { get; set; }
         public bool IsReversed { get; set; }
         public string? ReversalReason { get; set; }
         public DateTime? ReversedAt { get; set; }
         public int CreatedByUserId { get; set; }
         public User CreatedByUser { get; set; } = null!;
+    }
+
+    public class PortfolioAuditLog : BaseEntity, ITenantEntity
+    {
+        public int TenantId { get; set; }
+        public Tenant Tenant { get; set; } = null!;
+        public int? PortfolioAccountId { get; set; }
+        public PortfolioAccount? PortfolioAccount { get; set; }
+        public string ActionType { get; set; } = string.Empty;
+        public string? PreviousValue { get; set; }
+        public string? NewValue { get; set; }
+        public string Reason { get; set; } = string.Empty;
+        public string PerformedBy { get; set; } = string.Empty;
+        public DateTime PerformedAt { get; set; } = DateTime.UtcNow;
     }
 }

@@ -12,6 +12,10 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.HasKey(x => x.Id);
             builder.Property(x => x.AgreedTotalAmount).HasPrecision(18, 2);
             builder.Property(x => x.DownPaymentAmount).HasPrecision(18, 2);
+            builder.Property(x => x.DiscountAmount).HasPrecision(18, 2);
+            builder.Property(x => x.DiscountPercentage).HasPrecision(5, 2);
+            builder.Property(x => x.ApprovedBy).HasMaxLength(120);
+            builder.Property(x => x.RejectionReason).HasMaxLength(500);
             builder.Property(x => x.Notes).HasMaxLength(1000);
             builder.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.PortfolioAccount).WithMany(x => x.PaymentPlans).HasForeignKey(x => x.PortfolioAccountId).OnDelete(DeleteBehavior.Restrict);
@@ -45,6 +49,9 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.Property(x => x.Amount).HasPrecision(18, 2);
             builder.Property(x => x.ReferenceNumber).HasMaxLength(120);
             builder.Property(x => x.IdempotencyKey).HasMaxLength(120);
+            builder.Property(x => x.EvidenceFileName).HasMaxLength(200);
+            builder.Property(x => x.EvidenceContentType).HasMaxLength(100);
+            builder.Property(x => x.EvidenceDataBase64).HasColumnType("nvarchar(max)");
             builder.Property(x => x.Notes).HasMaxLength(1000);
             builder.Property(x => x.ReversalReason).HasMaxLength(500);
             builder.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -54,6 +61,24 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.HasIndex(x => new { x.TenantId, x.ReceiptNumber }).IsUnique().HasFilter("[IsDeleted] = 0");
             builder.HasIndex(x => new { x.TenantId, x.IdempotencyKey }).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL AND [IsDeleted] = 0");
             builder.HasIndex(x => new { x.TenantId, x.PortfolioAccountId, x.PaymentDate });
+        }
+    }
+
+    public class PortfolioAuditLogConfiguration : IEntityTypeConfiguration<PortfolioAuditLog>
+    {
+        public void Configure(EntityTypeBuilder<PortfolioAuditLog> builder)
+        {
+            builder.ToTable("PortfolioAuditLogs", "collections");
+            builder.HasKey(x => x.Id);
+            builder.Property(x => x.ActionType).IsRequired().HasMaxLength(80);
+            builder.Property(x => x.PreviousValue).HasMaxLength(200);
+            builder.Property(x => x.NewValue).HasMaxLength(200);
+            builder.Property(x => x.Reason).IsRequired().HasMaxLength(1000);
+            builder.Property(x => x.PerformedBy).IsRequired().HasMaxLength(120);
+            builder.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.PortfolioAccount).WithMany().HasForeignKey(x => x.PortfolioAccountId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasIndex(x => new { x.TenantId, x.PerformedAt });
+            builder.HasIndex(x => new { x.TenantId, x.PortfolioAccountId });
         }
     }
 }

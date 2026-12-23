@@ -43,6 +43,10 @@ namespace CreditFlow.DataAccess
         public DbSet<PortfolioPaymentPlan> PortfolioPaymentPlans { get; set; }
         public DbSet<PortfolioPaymentPlanInstallment> PortfolioPaymentPlanInstallments { get; set; }
         public DbSet<PortfolioAccountPayment> PortfolioAccountPayments { get; set; }
+        public DbSet<PortfolioAuditLog> PortfolioAuditLogs { get; set; }
+        public DbSet<AgentSchedule> AgentSchedules { get; set; }
+        public DbSet<AttendanceLog> AttendanceLogs { get; set; }
+        public DbSet<AttendanceBreak> AttendanceBreaks { get; set; }
 
         public string CurrentUserName { get; set; } = "system";
         public bool AllowCrossTenantOperations { get; set; }

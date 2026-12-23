@@ -24,6 +24,13 @@ namespace CreditFlow.BussinesLogic.Services.Abstract
         Task<IReadOnlyList<PortfolioAccountPaymentDto>> GetAccountPaymentsAsync(int accountId, CancellationToken cancellationToken = default);
         Task<PortfolioAccountPaymentDto> RegisterAccountPaymentAsync(int accountId, RegisterAccountPaymentRequestDto request, CancellationToken cancellationToken = default);
         Task<PortfolioAccountPaymentDto> ReverseAccountPaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default);
+        Task<PortfolioAccountDto> TransitionLifecycleStatusAsync(int accountId, TransitionCaseStatusRequestDto request, CancellationToken cancellationToken = default);
+        Task<PortfolioAccountDto> ReopenCaseAsync(int accountId, ReopenCaseRequestDto request, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<PortfolioPaymentPlanDto>> GetPendingApprovalsAsync(CancellationToken cancellationToken = default);
+        Task<PortfolioPaymentPlanDto> ApprovePaymentPlanAsync(int planId, CancellationToken cancellationToken = default);
+        Task<PortfolioPaymentPlanDto> RejectPaymentPlanAsync(int planId, string reason, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<PortfolioAuditLogDto>> GetAuditLogsAsync(int take = 50, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<StaleCaseAlertDto>> GetStaleCasesAsync(CancellationToken cancellationToken = default);
         Task ArchiveAsync(int id, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<PortfolioMappingTemplateDto>> GetTemplatesAsync(CancellationToken cancellationToken = default);
         Task DeleteTemplateAsync(int id, CancellationToken cancellationToken = default);

@@ -1,3 +1,4 @@
+using CreditFlow.Common.Enums;
 using CreditFlow.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -19,6 +20,10 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.Property(x => x.Address).HasMaxLength(300);
             builder.Property(x => x.ProductName).HasMaxLength(120);
             builder.Property(x => x.Notes).HasMaxLength(1000);
+            builder.Property(x => x.LifecycleStatus).HasDefaultValue(CaseLifecycleStatus.New);
+            builder.Property(x => x.ReturnedReason).HasMaxLength(500);
+            builder.Property(x => x.ReopenedBy).HasMaxLength(120);
+            builder.Property(x => x.ReopenReason).HasMaxLength(500);
             builder.Property(x => x.ExtraDataJson).HasColumnType("nvarchar(max)");
             builder.Property(x => x.PrincipalBalance).HasPrecision(18, 2);
             builder.Property(x => x.InterestBalance).HasPrecision(18, 2);

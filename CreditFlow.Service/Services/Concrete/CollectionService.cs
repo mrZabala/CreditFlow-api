@@ -19,23 +19,27 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         private readonly IMapper _mapper;
         private readonly ILogger<CollectionService> _logger;
         private readonly ICurrentUserService _currentUserService;
+        private readonly IAttendanceService _attendanceService;
 
         public CollectionService(
             ICollectionActionRepository collectionRepository,
             ILoanRepository loanRepository,
             IMapper mapper,
             ILogger<CollectionService> logger,
-            ICurrentUserService currentUserService)
+            ICurrentUserService currentUserService,
+            IAttendanceService attendanceService)
         {
             _collectionRepository = collectionRepository;
             _loanRepository = loanRepository;
             _mapper = mapper;
             _logger = logger;
             _currentUserService = currentUserService;
+            _attendanceService = attendanceService;
         }
 
         public async Task<CollectionActionResponseDto> CreateAsync(CreateCollectionActionDto request, string currentUser, CancellationToken cancellationToken = default)
         {
+            await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken);
             var loan = await _loanRepository.GetByIdAsync(request.LoanId, cancellationToken);
             if (loan == null)
                 throw new BusinessException("LOAN_001", "No se encontró el préstamo.", HttpStatusCode.NotFound);

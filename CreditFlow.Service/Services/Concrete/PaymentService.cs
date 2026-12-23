@@ -21,23 +21,27 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         private readonly CreditFlowDbContext _context;
         private readonly IMapper _mapper;
         private readonly ILogger<PaymentService> _logger;
+        private readonly IAttendanceService _attendanceService;
 
         public PaymentService(
             IPaymentRepository paymentRepository,
             ILoanRepository loanRepository,
             CreditFlowDbContext context,
             IMapper mapper,
-            ILogger<PaymentService> logger)
+            ILogger<PaymentService> logger,
+            IAttendanceService attendanceService)
         {
             _paymentRepository = paymentRepository;
             _loanRepository = loanRepository;
             _context = context;
             _mapper = mapper;
             _logger = logger;
+            _attendanceService = attendanceService;
         }
 
         public async Task<PaymentResponseDto> RegisterPaymentAsync(CreatePaymentDto request, string currentUser, CancellationToken cancellationToken = default)
         {
+            await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
             {
                 var existingPayment = await _paymentRepository.GetByIdempotencyKeyAsync(request.IdempotencyKey, cancellationToken);

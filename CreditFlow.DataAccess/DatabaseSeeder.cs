@@ -97,7 +97,10 @@ namespace CreditFlow.DataAccess
             {
                 ("AnalystMaxApprovalAmount", "200000", "Monto máximo que puede originar un Analyst.", "Decimal"),
                 ("PayoffQuoteValidityHours", "24", "Horas de vigencia de una cotización de liquidación.", "Integer"),
-                ("UpcomingDueReminderDays", "3", "Días de anticipación para recordatorios de vencimiento.", "Integer")
+                ("UpcomingDueReminderDays", "3", "Días de anticipación para recordatorios de vencimiento.", "Integer"),
+                ("CollectorMaxDiscountPercentage", "15", "Porcentaje máximo de descuento/quita permitido para un Collector sin aprobación de Supervisor.", "Decimal"),
+                ("PaymentPlanGraceDays", "3", "Días de tolerancia antes de marcar un acuerdo de pago como incumplido (Broken).", "Integer"),
+                ("StaleCaseThresholdDays", "7", "Días sin contacto para alertar casos estancados al Administrador.", "Integer")
             };
             foreach (var setting in settings)
             {
