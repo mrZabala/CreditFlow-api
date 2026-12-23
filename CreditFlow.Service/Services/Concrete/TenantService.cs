@@ -78,7 +78,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                         Active = true
                     });
 
-                foreach (var setting in DefaultSettings())
+                foreach (var setting in DefaultSettings(request.TimeZone))
                     _context.SystemSettings.Add(new SystemSetting
                     {
                         TenantId = tenant.Id,
@@ -91,7 +91,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
                 await _context.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
-                return ToDto(tenant);
+                return ToDto(tenant, 1);
             }
             catch
             {
@@ -105,11 +105,20 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         }
 
         public async Task<IReadOnlyList<TenantResponseDto>> GetAllAsync(CancellationToken cancellationToken = default)
-            => await _context.Tenants.AsNoTracking().OrderBy(x => x.Name).Select(x => new TenantResponseDto
-            {
-                Id = x.Id, Name = x.Name, TaxId = x.TaxId, Email = x.Email, Phone = x.Phone,
-                Address = x.Address, SubscriptionPlan = x.SubscriptionPlan, MaxUsers = x.MaxUsers, IsActive = x.IsActive
-            }).ToListAsync(cancellationToken);
+        {
+            var userCounts = await _context.Users.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(u => !u.IsDeleted && u.Active)
+                .GroupBy(u => u.TenantId)
+                .Select(g => new { TenantId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.TenantId, x => x.Count, cancellationToken);
+
+            var tenants = await _context.Tenants.AsNoTracking()
+                .OrderByDescending(x => x.CreationDate)
+                .ToListAsync(cancellationToken);
+
+            return tenants.Select(x => ToDto(x, userCounts.TryGetValue(x.Id, out var c) ? c : 0)).ToList();
+        }
 
         public async Task<TenantResponseDto> SetStatusAsync(int id, bool isActive, CancellationToken cancellationToken = default)
         {
@@ -119,14 +128,34 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             tenant.IsActive = isActive;
             tenant.Active = isActive;
             await _context.SaveChangesAsync(cancellationToken);
-            return ToDto(tenant);
+            var count = await _context.Users.IgnoreQueryFilters().CountAsync(u => u.TenantId == id && !u.IsDeleted && u.Active, cancellationToken);
+            return ToDto(tenant, count);
         }
 
-        private static TenantResponseDto ToDto(Tenant tenant) => new()
+        public async Task<TenantResponseDto> UpdateLimitsAsync(int id, UpdateTenantLimitsDto request, CancellationToken cancellationToken = default)
+        {
+            if (request.MaxUsers <= 0)
+                throw new BusinessException("TENANT_002", "El límite de usuarios debe ser mayor que cero.", HttpStatusCode.BadRequest);
+
+            var tenant = await _context.Tenants.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+            if (tenant == null)
+                throw new BusinessException("TENANT_005", "No se encontró la empresa.", HttpStatusCode.NotFound);
+
+            if (!string.IsNullOrWhiteSpace(request.SubscriptionPlan))
+                tenant.SubscriptionPlan = request.SubscriptionPlan.Trim();
+            tenant.MaxUsers = request.MaxUsers;
+            await _context.SaveChangesAsync(cancellationToken);
+
+            var count = await _context.Users.IgnoreQueryFilters().CountAsync(u => u.TenantId == id && !u.IsDeleted && u.Active, cancellationToken);
+            return ToDto(tenant, count);
+        }
+
+        private static TenantResponseDto ToDto(Tenant tenant, int currentUsersCount = 0) => new()
         {
             Id = tenant.Id, Name = tenant.Name, TaxId = tenant.TaxId, Email = tenant.Email,
             Phone = tenant.Phone, Address = tenant.Address, SubscriptionPlan = tenant.SubscriptionPlan,
-            MaxUsers = tenant.MaxUsers, IsActive = tenant.IsActive
+            MaxUsers = tenant.MaxUsers, CurrentUsersCount = currentUsersCount, IsActive = tenant.IsActive,
+            CreationDate = tenant.CreationDate
         };
 
         private static IEnumerable<(string Name, decimal Rate, decimal LateFee, int Min, int Max)> DefaultProducts() =>
@@ -137,11 +166,15 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             ("Crédito PYME", 1.8m, 0.85m, 6, 48)
         ];
 
-        private static IEnumerable<(string Key, string Value, string Description, string DataType)> DefaultSettings() =>
+        private static IEnumerable<(string Key, string Value, string Description, string DataType)> DefaultSettings(string? timeZone) =>
         [
             ("AnalystMaxApprovalAmount", "200000", "Monto máximo que puede originar un Analyst.", "Decimal"),
             ("PayoffQuoteValidityHours", "24", "Horas de vigencia de una cotización de liquidación.", "Integer"),
-            ("UpcomingDueReminderDays", "3", "Días de anticipación para recordatorios de vencimiento.", "Integer")
+            ("UpcomingDueReminderDays", "3", "Días de anticipación para recordatorios de vencimiento.", "Integer"),
+            ("CollectorMaxDiscountPercentage", "15", "Porcentaje máximo de descuento/quita permitido para un Collector sin aprobación de Supervisor.", "Decimal"),
+            ("PaymentPlanGraceDays", "3", "Días de tolerancia antes de marcar un acuerdo de pago como incumplido (Broken).", "Integer"),
+            ("StaleCaseThresholdDays", "7", "Días sin contacto para alertar casos estancados al Administrador.", "Integer"),
+            ("TimeZone", string.IsNullOrWhiteSpace(timeZone) ? "America/Santo_Domingo" : timeZone.Trim(), "Zona horaria operativa de la empresa.", "String")
         ];
     }
 }

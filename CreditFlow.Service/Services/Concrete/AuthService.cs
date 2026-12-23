@@ -91,8 +91,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 .Include(x => x.User).ThenInclude(x => x.Role)
                 .Include(x => x.User).ThenInclude(x => x.Tenant)
                 .FirstOrDefaultAsync(x => x.Token == refreshToken && !x.IsRevoked && !x.IsDeleted, cancellationToken);
-            if (current == null || current.ExpiresAt <= DateTime.UtcNow || current.User == null || !current.User.Active)
-                throw new BusinessException("AUTH_REFRESH_002", "El refresh token no es válido o ha expirado.", System.Net.HttpStatusCode.Unauthorized);
+            if (current == null || current.ExpiresAt <= DateTime.UtcNow || current.User == null || !current.User.Active || current.User.IsDeleted || current.User.Tenant == null || !current.User.Tenant.IsActive)
+                throw new BusinessException("AUTH_REFRESH_002", "El refresh token no es válido, ha expirado o la empresa está suspendida.", System.Net.HttpStatusCode.Unauthorized);
 
             current.IsRevoked = true;
             var response = await CreateAuthResponseAsync(current.User, cancellationToken);
@@ -115,6 +115,11 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var role = await _roles.GetByIdAsync(roleId, cancellationToken);
             if (user == null || role == null)
                 throw new BusinessException("AUTH_ROLE_001", "El usuario o el rol no existe.", System.Net.HttpStatusCode.NotFound);
+            if (!string.Equals(_currentUser.Role, AppRoles.SuperAdmin, StringComparison.Ordinal) &&
+                string.Equals(role.Name, AppRoles.SuperAdmin, StringComparison.Ordinal))
+            {
+                throw new BusinessException("AUTH_FORBIDDEN", "Un administrador de empresa no puede asignar el rol SuperAdmin.", System.Net.HttpStatusCode.Forbidden);
+            }
             user.RoleId = role.Id;
             _users.Update(user);
             await _users.SaveChangesAsync(cancellationToken);

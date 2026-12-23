@@ -19,6 +19,11 @@ namespace CreditFlow.Controllers
         public Task<TenantResponseDto> Onboard(OnboardTenantDto request, CancellationToken cancellationToken)
             => _tenantService.OnboardAsync(request, cancellationToken);
 
+        [HttpPost]
+        [Authorize(Policy = SecurityPolicies.SuperAdminOnly)]
+        public Task<TenantResponseDto> Create(OnboardTenantDto request, CancellationToken cancellationToken)
+            => _tenantService.OnboardAsync(request, cancellationToken);
+
         [HttpGet]
         [Authorize(Policy = SecurityPolicies.SuperAdminOnly)]
         public Task<IReadOnlyList<TenantResponseDto>> GetAll(CancellationToken cancellationToken)
@@ -28,5 +33,11 @@ namespace CreditFlow.Controllers
         [Authorize(Policy = SecurityPolicies.SuperAdminOnly)]
         public Task<TenantResponseDto> SetStatus(int id, UpdateTenantStatusDto request, CancellationToken cancellationToken)
             => _tenantService.SetStatusAsync(id, request.IsActive, cancellationToken);
+
+        [HttpPut("{id:int}")]
+        [HttpPatch("{id:int}/limits")]
+        [Authorize(Policy = SecurityPolicies.SuperAdminOnly)]
+        public Task<TenantResponseDto> UpdateLimits(int id, UpdateTenantLimitsDto request, CancellationToken cancellationToken)
+            => _tenantService.UpdateLimitsAsync(id, request, cancellationToken);
     }
 }
