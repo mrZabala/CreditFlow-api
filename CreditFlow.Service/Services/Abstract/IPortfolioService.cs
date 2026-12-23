@@ -12,8 +12,9 @@ namespace CreditFlow.BussinesLogic.Services.Abstract
         Task<PortfolioBatchDto> GetAsync(int id, CancellationToken cancellationToken = default);
         Task<AssignPortfolioResponseDto> AssignAsync(int id, AssignPortfolioRequestDto request, CancellationToken cancellationToken = default);
         Task<PagedResponseDto<PortfolioAccountDto>> GetAccountsAsync(int id, int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default);
-        Task<PagedResponseDto<PortfolioAccountDto>> GetMyAssignmentsAsync(int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default);
+        Task<PagedResponseDto<PortfolioAccountDto>> GetMyAssignmentsAsync(int pageNumber, int pageSize, string? search, CreditFlow.Common.Enums.PortfolioAccountStatus? status = null, string? quickFilter = null, CancellationToken cancellationToken = default);
         Task<MyPortfolioSummaryDto> GetMySummaryAsync(CancellationToken cancellationToken = default);
+        Task<MyPortfolioQueueDto> GetMyQueueAsync(int pageNumber, int pageSize, string? search, CreditFlow.Common.Enums.PortfolioAccountStatus? status = null, string? quickFilter = null, CancellationToken cancellationToken = default);
         Task<PortfolioAccountActionDto> AddActionAsync(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<PortfolioAccountActionDto>> GetActionsAsync(int accountId, CancellationToken cancellationToken = default);
         Task ArchiveAsync(int id, CancellationToken cancellationToken = default);

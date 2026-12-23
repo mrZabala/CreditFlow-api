@@ -65,6 +65,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var action = await _collectionRepository.GetByIdAsync(id, cancellationToken);
             if (action == null)
                 throw new BusinessException("COLL_003", $"No se encontró la gestión de cobranza con ID {id}.", HttpStatusCode.NotFound);
+            if (_currentUserService.Role == AppRoles.Collector && !string.Equals(action.CreateBy, _currentUserService.Username, StringComparison.OrdinalIgnoreCase))
+                throw new BusinessException("AUTH_FORBIDDEN", "No tienes permisos para ver gestiones de otro gestor.", HttpStatusCode.Forbidden);
 
             return _mapper.Map<CollectionActionResponseDto>(action);
         }
@@ -75,6 +77,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         public async Task<IReadOnlyList<CollectionActionResponseDto>> GetByLoanIdAsync(int loanId, CancellationToken cancellationToken = default)
         {
             var actions = await _collectionRepository.GetByLoanIdAsync(loanId, cancellationToken);
+            if (_currentUserService.Role == AppRoles.Collector)
+                actions = actions.Where(x => string.Equals(x.CreateBy, _currentUserService.Username, StringComparison.OrdinalIgnoreCase)).ToList();
             return _mapper.Map<IReadOnlyList<CollectionActionResponseDto>>(actions);
         }
 

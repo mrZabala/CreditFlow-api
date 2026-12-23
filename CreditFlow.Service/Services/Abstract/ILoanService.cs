@@ -11,5 +11,6 @@ namespace CreditFlow.BussinesLogic.Services.Abstract
         Task<LoanDetailResponseDto> CreateAsync(CreateLoanDto request, string currentUser, CancellationToken cancellationToken = default);
         Task<LoanSimulationResponseDto> SimulateAsync(SimulateLoanDto request, CancellationToken cancellationToken = default);
         Task<PagedResponseDto<LoanResponseDto>> GetPagedAsync(PagedRequestDto request, LoanStatus? status = null, int? clientId = null, CancellationToken cancellationToken = default);
+        Task<decimal> GetAnalystMaxApprovalAmountAsync(CancellationToken cancellationToken = default);
     }
 }

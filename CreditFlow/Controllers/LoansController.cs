@@ -44,6 +44,14 @@ namespace CreditFlow.Controllers
         public Task<LoanSimulationResponseDto> Simulate(SimulateLoanDto request, CancellationToken cancellationToken)
             => _loanService.SimulateAsync(request, cancellationToken);
 
+        [HttpGet("approval-limit")]
+        [Authorize(Policy = SecurityPolicies.CanManageCredits)]
+        public async Task<IActionResult> GetApprovalLimit(CancellationToken cancellationToken)
+        {
+            var limit = await _loanService.GetAnalystMaxApprovalAmountAsync(cancellationToken);
+            return Ok(new { analystMaxApprovalAmount = limit });
+        }
+
         private string CurrentUser() => User.FindFirstValue(ClaimTypes.Name) ?? User.Identity?.Name ?? "SYSTEM";
     }
 }

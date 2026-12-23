@@ -36,7 +36,9 @@ namespace CreditFlow.Controllers
         [HttpGet("my-summary"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<MyPortfolioSummaryDto> MySummary(CancellationToken cancellationToken) => _service.GetMySummaryAsync(cancellationToken);
         [HttpGet("my-assignments"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
-        public Task<CreditFlow.Common.Models.PagedResponseDto<PortfolioAccountDto>> MyAssignments([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20, [FromQuery] string? search = null, CancellationToken cancellationToken = default) => _service.GetMyAssignmentsAsync(pageNumber, pageSize, search, cancellationToken);
+        public Task<CreditFlow.Common.Models.PagedResponseDto<PortfolioAccountDto>> MyAssignments([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20, [FromQuery] string? search = null, [FromQuery] PortfolioAccountStatus? status = null, [FromQuery] string? quickFilter = null, CancellationToken cancellationToken = default) => _service.GetMyAssignmentsAsync(pageNumber, pageSize, search, status, quickFilter, cancellationToken);
+        [HttpGet("my-queue"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
+        public Task<MyPortfolioQueueDto> MyQueue([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20, [FromQuery] string? search = null, [FromQuery] PortfolioAccountStatus? status = null, [FromQuery] string? quickFilter = null, CancellationToken cancellationToken = default) => _service.GetMyQueueAsync(pageNumber, pageSize, search, status, quickFilter, cancellationToken);
         [HttpGet("accounts/{accountId:int}/actions")]
         public Task<IReadOnlyList<PortfolioAccountActionDto>> Actions(int accountId, CancellationToken cancellationToken) => _service.GetActionsAsync(accountId, cancellationToken);
         [HttpPost("accounts/{accountId:int}/actions"), Authorize(Policy = SecurityPolicies.CanManageCollections)]

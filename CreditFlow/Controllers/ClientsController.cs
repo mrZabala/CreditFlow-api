@@ -9,7 +9,7 @@ namespace CreditFlow.Controllers
 {
     [ApiController]
     [Route("api/clients")]
-    [Authorize]
+    [Authorize(Policy = SecurityPolicies.CanManageCredits)]
     public class ClientsController : ControllerBase
     {
         private readonly IClientService _clientService;

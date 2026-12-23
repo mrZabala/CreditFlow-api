@@ -10,7 +10,9 @@ using CreditFlow.Common.Models;
 using CreditFlow.DataAccess;
 using CreditFlow.DataAccess.Repositories.Abstract;
 using CreditFlow.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using System.Net;
 
 namespace CreditFlow.BussinesLogic.Services.Concrete
@@ -80,10 +82,25 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return response;
         }
 
+        public async Task<decimal> GetAnalystMaxApprovalAmountAsync(CancellationToken cancellationToken = default)
+        {
+            const decimal defaultLimit = 200000m;
+            var setting = await _context.SystemSettings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Key == "AnalystMaxApprovalAmount" && x.Active && !x.IsDeleted, cancellationToken);
+            if (setting != null && decimal.TryParse(setting.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+                return parsed;
+            return defaultLimit;
+        }
+
         public async Task<LoanDetailResponseDto> CreateAsync(CreateLoanDto request, string currentUser, CancellationToken cancellationToken = default)
         {
-            if (_currentUserService.Role == AppRoles.Analyst && request.PrincipalAmount > 200000m)
-                throw new BusinessException("LOAN_AUTH_001", "Los analistas solo pueden originar préstamos hasta RD$ 200,000. Montos superiores requieren aprobación de un Administrador.", HttpStatusCode.Forbidden);
+            if (_currentUserService.Role == AppRoles.Analyst)
+            {
+                var maxApprovalAmount = await GetAnalystMaxApprovalAmountAsync(cancellationToken);
+                if (request.PrincipalAmount > maxApprovalAmount)
+                    throw new BusinessException("LOAN_AUTH_001", $"Los analistas solo pueden originar préstamos hasta RD$ {maxApprovalAmount:N2}. Montos superiores requieren aprobación de un Administrador.", HttpStatusCode.Forbidden);
+            }
 
             if (request.PrincipalAmount <= 0)
                 throw new BusinessException("LOAN_004", "El monto principal debe ser mayor que cero.", HttpStatusCode.BadRequest);

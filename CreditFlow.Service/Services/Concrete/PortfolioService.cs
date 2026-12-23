@@ -42,8 +42,140 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         public async Task<PagedResponseDto<PortfolioBatchDto>> GetPagedAsync(int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default) { var q = _context.PortfolioBatches.Include(x => x.Accounts).Where(x => x.TenantId == RequireTenant()).AsNoTracking(); if (!string.IsNullOrWhiteSpace(search)) q = q.Where(x => x.Name.Contains(search) || x.SourceEntity.Contains(search)); var total = await q.CountAsync(cancellationToken); var items = await q.OrderByDescending(x => x.CreationDate).Skip((pageNumber - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken); return new() { Items = items.Select(Map).ToList(), PageNumber = pageNumber, PageSize = pageSize, TotalCount = total }; }
         public async Task<PortfolioBatchDto> GetAsync(int id, CancellationToken cancellationToken = default) => Map(await _context.PortfolioBatches.Include(x => x.Accounts).FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound());
         public async Task<PagedResponseDto<PortfolioAccountDto>> GetAccountsAsync(int id, int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default) { var q = _context.PortfolioAccounts.Include(x => x.PortfolioBatch).Include(x => x.AssignedCollector).Where(x => x.PortfolioBatchId == id && x.TenantId == RequireTenant()).AsNoTracking(); if (!string.IsNullOrWhiteSpace(search)) q = q.Where(x => x.DebtorName.Contains(search) || x.DocumentNumber.Contains(search) || x.ExternalAccountNumber.Contains(search)); var total = await q.CountAsync(cancellationToken); return new() { Items = await q.OrderBy(x => x.Id).Skip((pageNumber - 1) * pageSize).Take(pageSize).Select(MapAccountExpression()).ToListAsync(cancellationToken), PageNumber = pageNumber, PageSize = pageSize, TotalCount = total }; }
-        public async Task<PagedResponseDto<PortfolioAccountDto>> GetMyAssignmentsAsync(int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default) { var id = RequireUser(); var q = _context.PortfolioAccounts.Include(x => x.PortfolioBatch).Include(x => x.AssignedCollector).Where(x => x.TenantId == RequireTenant() && x.AssignedCollectorId == id).AsNoTracking(); if (!string.IsNullOrWhiteSpace(search)) q = q.Where(x => x.DebtorName.Contains(search)); var total = await q.CountAsync(cancellationToken); return new() { Items = await q.OrderBy(x => x.Id).Skip((pageNumber - 1) * pageSize).Take(pageSize).Select(MapAccountExpression()).ToListAsync(cancellationToken), PageNumber = pageNumber, PageSize = pageSize, TotalCount = total }; }
-        public async Task<MyPortfolioSummaryDto> GetMySummaryAsync(CancellationToken cancellationToken = default) { var id = RequireUser(); var q = _context.PortfolioAccounts.Where(x => x.TenantId == RequireTenant() && x.AssignedCollectorId == id); return new() { TotalAssigned = await q.CountAsync(cancellationToken), PendingCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Pending, cancellationToken), ContactedCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Contacted, cancellationToken), PromiseToPayCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.PromiseToPay, cancellationToken), PaidCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken), TotalAssignedDebt = await q.SumAsync(x => (decimal?)x.TotalDebt, cancellationToken) ?? 0, ActionsToday = await _context.PortfolioAccountActions.CountAsync(x => x.CreatedByUserId == id && x.ActionDate.Date == DateTime.UtcNow.Date, cancellationToken) }; }
+        public async Task<PagedResponseDto<PortfolioAccountDto>> GetMyAssignmentsAsync(int pageNumber, int pageSize, string? search, PortfolioAccountStatus? status = null, string? quickFilter = null, CancellationToken cancellationToken = default)
+        {
+            var id = RequireUser();
+            var tenantId = RequireTenant();
+            var today = DateTime.UtcNow.Date;
+            var tomorrow = today.AddDays(1);
+            var q = _context.PortfolioAccounts
+                .Include(x => x.PortfolioBatch)
+                .Include(x => x.AssignedCollector)
+                .Where(x => x.TenantId == tenantId && x.AssignedCollectorId == id)
+                .AsNoTracking();
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                q = q.Where(x =>
+                    x.DebtorName.Contains(term) ||
+                    x.DocumentNumber.Contains(term) ||
+                    x.Phone.Contains(term) ||
+                    (x.SecondaryPhone != null && x.SecondaryPhone.Contains(term)) ||
+                    x.ExternalAccountNumber.Contains(term));
+            }
+
+            if (status.HasValue)
+                q = q.Where(x => x.Status == status.Value);
+
+            if (!string.IsNullOrWhiteSpace(quickFilter))
+            {
+                q = quickFilter.Trim().ToLowerInvariant() switch
+                {
+                    "overdue_promises" => q.Where(x => x.Status != PortfolioAccountStatus.Paid && x.NextPromiseDate != null && x.NextPromiseDate < tomorrow),
+                    "pending_today" => q.Where(x => x.Status != PortfolioAccountStatus.Paid && (x.LastActionDate == null || x.LastActionDate < today)),
+                    "promises" => q.Where(x => x.Status == PortfolioAccountStatus.PromiseToPay),
+                    "uncontacted" => q.Where(x => x.Status == PortfolioAccountStatus.Pending && x.LastActionDate == null),
+                    "paid" => q.Where(x => x.Status == PortfolioAccountStatus.Paid),
+                    _ => q
+                };
+            }
+
+            var total = await q.CountAsync(cancellationToken);
+
+            // Collection priority ordering:
+            // 0: Overdue or due-today promises (unpaid)
+            // 1: Unpaid accounts ordered by highest DaysPastDue, highest TotalDebt, oldest/missing LastActionDate
+            // 2: Paid accounts last
+            var ordered = q
+                .OrderBy(x => x.Status == PortfolioAccountStatus.Paid
+                    ? 2
+                    : (x.NextPromiseDate != null && x.NextPromiseDate < tomorrow ? 0 : 1))
+                .ThenBy(x => x.NextPromiseDate ?? DateTime.MaxValue)
+                .ThenByDescending(x => x.DaysPastDue)
+                .ThenByDescending(x => x.TotalDebt)
+                .ThenBy(x => x.LastActionDate ?? DateTime.MinValue);
+
+            return new()
+            {
+                Items = await ordered
+                    .Skip((pageNumber - 1) * pageSize)
+                    .Take(pageSize)
+                    .Select(MapAccountExpression())
+                    .ToListAsync(cancellationToken),
+                PageNumber = pageNumber,
+                PageSize = pageSize,
+                TotalCount = total
+            };
+        }
+
+        public async Task<MyPortfolioSummaryDto> GetMySummaryAsync(CancellationToken cancellationToken = default)
+        {
+            var id = RequireUser();
+            var tenantId = RequireTenant();
+            var today = DateTime.UtcNow.Date;
+            var tomorrow = today.AddDays(1);
+
+            var q = _context.PortfolioAccounts.AsNoTracking().Where(x => x.TenantId == tenantId && x.AssignedCollectorId == id);
+            var totalAssigned = await q.CountAsync(cancellationToken);
+            var pendingCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Pending, cancellationToken);
+            var contactedCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Contacted, cancellationToken);
+            var promiseToPayCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.PromiseToPay, cancellationToken);
+            var paidCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken);
+            var overduePromisesCount = await q.CountAsync(x => x.Status != PortfolioAccountStatus.Paid && x.NextPromiseDate != null && x.NextPromiseDate < today, cancellationToken);
+            var promisesTodayCount = await q.CountAsync(x => x.Status != PortfolioAccountStatus.Paid && x.NextPromiseDate != null && x.NextPromiseDate >= today && x.NextPromiseDate < tomorrow, cancellationToken);
+            var uncontactedCount = await q.CountAsync(x => x.Status == PortfolioAccountStatus.Pending && x.LastActionDate == null, cancellationToken);
+            var attendedClientsCount = await q.CountAsync(x => x.LastActionDate != null || x.Status != PortfolioAccountStatus.Pending, cancellationToken);
+            var totalAssignedDebt = await q.SumAsync(x => (decimal?)x.TotalDebt, cancellationToken) ?? 0m;
+            var recoveredAmount = await q.Where(x => x.Status == PortfolioAccountStatus.Paid).SumAsync(x => (decimal?)x.TotalDebt, cancellationToken) ?? 0m;
+            var actionsToday = await _context.PortfolioAccountActions.AsNoTracking().CountAsync(x => x.TenantId == tenantId && x.CreatedByUserId == id && x.ActionDate >= today && x.ActionDate < tomorrow, cancellationToken);
+
+            var activeGoal = await _context.CollectorGoals.AsNoTracking()
+                .Where(x => x.TenantId == tenantId && x.UserId == id && !x.IsDeleted)
+                .OrderByDescending(x => x.IsCurrent)
+                .ThenByDescending(x => x.GoalDueDate)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var userTeam = await _context.Users.AsNoTracking()
+                .Where(x => x.Id == id)
+                .Select(x => x.Team != null ? new { x.Team.Name, SupervisorName = x.Team.SupervisorUser != null ? x.Team.SupervisorUser.FullName : null } : null)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var goalAmount = activeGoal?.CollectionGoalAmount ?? 0m;
+            var goalPct = goalAmount > 0m ? Math.Min(100m, Math.Round((recoveredAmount / goalAmount) * 100m, 2)) : 0m;
+            var daysRemaining = activeGoal != null ? Math.Max(0, (activeGoal.GoalDueDate.Date - today).Days) : 0;
+
+            return new()
+            {
+                TotalAssigned = totalAssigned,
+                PendingCount = pendingCount,
+                ContactedCount = contactedCount,
+                PromiseToPayCount = promiseToPayCount,
+                PaidCount = paidCount,
+                OverduePromisesCount = overduePromisesCount,
+                PromisesTodayCount = promisesTodayCount,
+                UncontactedCount = uncontactedCount,
+                AttendedClientsCount = attendedClientsCount,
+                TargetClientsCount = activeGoal?.TargetClientsCount ?? totalAssigned,
+                TotalAssignedDebt = totalAssignedDebt,
+                RecoveredAmount = recoveredAmount,
+                ActionsToday = actionsToday,
+                CollectionGoalAmount = goalAmount,
+                GoalCompletionPercentage = goalPct,
+                GoalDueDate = activeGoal?.GoalDueDate,
+                DaysRemaining = daysRemaining,
+                Currency = activeGoal?.Currency ?? "DOP",
+                TeamName = userTeam?.Name,
+                SupervisorName = userTeam?.SupervisorName
+            };
+        }
+
+        public async Task<MyPortfolioQueueDto> GetMyQueueAsync(int pageNumber, int pageSize, string? search, PortfolioAccountStatus? status = null, string? quickFilter = null, CancellationToken cancellationToken = default)
+        {
+            var summary = await GetMySummaryAsync(cancellationToken);
+            var accounts = await GetMyAssignmentsAsync(pageNumber, pageSize, search, status, quickFilter, cancellationToken);
+            return new MyPortfolioQueueDto { Summary = summary, Accounts = accounts };
+        }
         public async Task<AssignPortfolioResponseDto> AssignAsync(int id, AssignPortfolioRequestDto request, CancellationToken cancellationToken = default) { if (request.CollectorIds.Count == 0) throw new BusinessException("PORT_001", "Debe indicar gestores.", HttpStatusCode.BadRequest); var batch = await _context.PortfolioBatches.Include(x => x.Accounts).FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); var users = await _context.Users.Include(x => x.Role).Where(x => request.CollectorIds.Contains(x.Id) && x.TenantId == RequireTenant() && x.Active && !x.IsDeleted && x.Role.Name == AppRoles.Collector).ToListAsync(cancellationToken); if (users.Count != request.CollectorIds.Count) throw new BusinessException("PORT_001", "Hay gestores inválidos.", HttpStatusCode.BadRequest); var accounts = batch.Accounts.Where(x => x.Status != PortfolioAccountStatus.Paid && (!request.OnlyUnassigned || !x.AssignedCollectorId.HasValue)).ToList(); if (request.Strategy == SplitStrategy.BalancedByAmount) accounts = accounts.OrderByDescending(x => x.TotalDebt).ToList(); var sums = users.ToDictionary(x => x.Id, _ => 0m); for (var i = 0; i < accounts.Count; i++) { var user = request.Strategy == SplitStrategy.EqualCount ? users[i % users.Count] : users.OrderBy(x => sums[x.Id]).First(); accounts[i].AssignedCollectorId = user.Id; accounts[i].AssignedAt = DateTime.UtcNow; sums[user.Id] += accounts[i].TotalDebt; } batch.Status = PortfolioBatchStatus.Assigned; await _context.SaveChangesAsync(cancellationToken); return new() { BatchId = id, AssignedTotal = accounts.Count, Distribution = users.Select(x => new CollectorDistributionDto { CollectorId = x.Id, CollectorName = x.FullName, CollectorUsername = x.Username, AssignedAccounts = accounts.Count(a => a.AssignedCollectorId == x.Id), AssignedDebt = sums[x.Id] }).ToList() }; }
         public async Task<PortfolioAccountActionDto> AddActionAsync(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken = default) { var account = await _context.PortfolioAccounts.Include(x => x.PortfolioBatch).FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); if (_currentUser.Role == AppRoles.Collector && account.AssignedCollectorId != RequireUser()) throw new BusinessException("AUTH_FORBIDDEN", "La cuenta no está asignada al gestor.", HttpStatusCode.Forbidden); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromiseDate <= DateTime.UtcNow) throw new BusinessException("COLL_001", "La fecha de promesa debe ser futura.", HttpStatusCode.BadRequest); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromisedAmount <= 0) throw new BusinessException("COLL_002", "El monto prometido debe ser positivo.", HttpStatusCode.BadRequest); var action = new PortfolioAccountAction { TenantId = account.TenantId, PortfolioAccountId = accountId, ActionDate = DateTime.UtcNow, Channel = request.Channel, Outcome = request.Outcome, ResultingStatus = request.NewStatus, Notes = request.Notes, PromiseDate = request.PromiseDate, PromisedAmount = request.PromisedAmount, CreatedByUserId = RequireUser() }; account.Status = request.NewStatus; account.LastActionDate = action.ActionDate; account.NextPromiseDate = request.PromiseDate; account.NextPromiseAmount = request.PromisedAmount; if (account.PortfolioBatch.Status == PortfolioBatchStatus.Assigned) account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress; _context.PortfolioAccountActions.Add(action); await _context.SaveChangesAsync(cancellationToken); if (await _context.PortfolioAccounts.Where(x => x.PortfolioBatchId == account.PortfolioBatchId).AllAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken)) { account.PortfolioBatch.Status = PortfolioBatchStatus.Completed; await _context.SaveChangesAsync(cancellationToken); } return new() { Id = action.Id, PortfolioAccountId = accountId, ActionDate = action.ActionDate, Channel = action.Channel, Outcome = action.Outcome, ResultingStatus = action.ResultingStatus, Notes = action.Notes, PromiseDate = action.PromiseDate, PromisedAmount = action.PromisedAmount, CreatedBy = _currentUser.Username }; }
         public async Task<IReadOnlyList<PortfolioAccountActionDto>> GetActionsAsync(int accountId, CancellationToken cancellationToken = default) { var account = await _context.PortfolioAccounts.FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); if (_currentUser.Role == AppRoles.Collector && account.AssignedCollectorId != RequireUser()) throw new BusinessException("AUTH_FORBIDDEN", "La cuenta no está asignada al gestor.", HttpStatusCode.Forbidden); return await _context.PortfolioAccountActions.Where(x => x.PortfolioAccountId == accountId).OrderByDescending(x => x.ActionDate).Select(x => new PortfolioAccountActionDto { Id = x.Id, PortfolioAccountId = x.PortfolioAccountId, ActionDate = x.ActionDate, Channel = x.Channel, Outcome = x.Outcome, ResultingStatus = x.ResultingStatus, Notes = x.Notes, PromiseDate = x.PromiseDate, PromisedAmount = x.PromisedAmount, CreatedBy = x.CreateBy }).ToListAsync(cancellationToken); }
