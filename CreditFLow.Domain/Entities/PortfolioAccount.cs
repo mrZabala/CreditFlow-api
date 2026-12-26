@@ -9,6 +9,8 @@ namespace CreditFlow.Domain.Entities
         public Tenant Tenant { get; set; } = null!;
         public int PortfolioBatchId { get; set; }
         public PortfolioBatch PortfolioBatch { get; set; } = null!;
+        public int? BankId { get; set; }
+        public Bank? Bank { get; set; }
         public string ExternalAccountNumber { get; set; } = string.Empty;
         public string DocumentNumber { get; set; } = string.Empty;
         public string DebtorName { get; set; } = string.Empty;
@@ -27,6 +29,8 @@ namespace CreditFlow.Domain.Entities
         public CaseLifecycleStatus LifecycleStatus { get; set; } = CaseLifecycleStatus.New;
         public DateTime? ReturnedAt { get; set; }
         public string? ReturnedReason { get; set; }
+        public string? RefusalReason { get; set; }
+        public DateTime? EscalatedAt { get; set; }
         public DateTime? ReopenedAt { get; set; }
         public string? ReopenedBy { get; set; }
         public string? ReopenReason { get; set; }
@@ -34,8 +38,11 @@ namespace CreditFlow.Domain.Entities
         public User? AssignedCollector { get; set; }
         public DateTime? AssignedAt { get; set; }
         public DateTime? LastActionDate { get; set; }
+        public DateTime? NextCallbackDate { get; set; }
         public DateTime? NextPromiseDate { get; set; }
         public decimal? NextPromiseAmount { get; set; }
+        public int? LastDispositionId { get; set; }
+        public Disposition? LastDisposition { get; set; }
         public string? Notes { get; set; }
         public string? ExtraDataJson { get; set; }
         public int? ClientId { get; set; }

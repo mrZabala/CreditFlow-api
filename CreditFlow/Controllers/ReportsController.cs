@@ -1,3 +1,4 @@
+using CreditFlow.BussinesLogic.Dtos.Bpo;
 using CreditFlow.BussinesLogic.Dtos.Reports;
 using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.Common.Constants;
@@ -12,8 +13,18 @@ namespace CreditFlow.Controllers
     public class ReportsController : ControllerBase
     {
         private readonly IReportService _reportService;
+        private readonly IBpoCrmService _bpoService;
 
-        public ReportsController(IReportService reportService) => _reportService = reportService;
+        public ReportsController(IReportService reportService, IBpoCrmService bpoService)
+        {
+            _reportService = reportService;
+            _bpoService = bpoService;
+        }
+
+        [HttpGet("bpo-kpis")]
+        [Authorize(Policy = SecurityPolicies.CanViewReports)]
+        public Task<BpoKpiReportDto> BpoKpis([FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null, CancellationToken cancellationToken = default)
+            => _bpoService.GetBpoKpiReportAsync(from, to, cancellationToken);
 
         [HttpGet("portfolio-summary")]
         [Authorize(Policy = SecurityPolicies.CanManageCredits)]

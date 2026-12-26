@@ -31,13 +31,223 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return BuildPreview(file.FileName, rows);
         }
 
-        public async Task<PortfolioBatchDto> ImportAsync(IFormFile file, string name, string sourceEntity, string currency, PortfolioCollectionType collectionType, string? columnMappingJson, CancellationToken cancellationToken = default)
+        public async Task<PortfolioBatchDto> ImportAsync(IFormFile file, string name, string sourceEntity, string currency, PortfolioCollectionType collectionType, string? columnMappingJson, int? bankId = null, CancellationToken cancellationToken = default)
         {
-            if (!new[] { "DOP", "USD", "EUR" }.Contains(currency, StringComparer.OrdinalIgnoreCase)) throw new BusinessException("PORT_002", "La moneda no es válida.", HttpStatusCode.BadRequest);
-            var rows = await ReadRowsAsync(file, cancellationToken); var preview = BuildPreview(file.FileName, rows); var tenant = RequireTenant();
-            var batch = new PortfolioBatch { TenantId = tenant, BatchCode = $"CART-{DateTime.UtcNow:yyyy}-{await _context.PortfolioBatches.CountAsync(cancellationToken) + 1:0000}", Name = name.Trim(), SourceEntity = sourceEntity.Trim(), Currency = currency.ToUpperInvariant(), CollectionType = collectionType, FileName = file.FileName, FileType = Path.GetExtension(file.FileName).TrimStart('.').ToLowerInvariant(), TotalRecords = preview.TotalRowsDetected, ValidRecords = preview.ValidRows, InvalidRecords = preview.InvalidRows, TotalDebtAmount = preview.TotalDebtAmount, ImportedBy = _currentUser.Username };
-            foreach (var row in rows.Where(IsValid)) batch.Accounts.Add(ToAccount(batch, row));
-            _context.PortfolioBatches.Add(batch); await _context.SaveChangesAsync(cancellationToken); return Map(batch);
+            if (!new[] { "DOP", "USD", "EUR" }.Contains(currency, StringComparer.OrdinalIgnoreCase))
+                throw new BusinessException("PORT_002", "La moneda no es válida.", HttpStatusCode.BadRequest);
+
+            var rows = await ReadRowsAsync(file, cancellationToken);
+            var preview = BuildPreview(file.FileName, rows);
+            var tenant = RequireTenant();
+
+            // Resolve or auto-create Bank for composite upsert key (TenantId, BankId, ExternalAccountNumber)
+            Bank? bank = null;
+            if (bankId.HasValue)
+            {
+                bank = await _context.Banks.FirstOrDefaultAsync(x => x.Id == bankId.Value && x.TenantId == tenant, cancellationToken)
+                    ?? throw new BusinessException("BANK_404", "El banco seleccionado no existe.", HttpStatusCode.NotFound);
+            }
+            else if (!string.IsNullOrWhiteSpace(sourceEntity))
+            {
+                var bankName = sourceEntity.Trim();
+                bank = await _context.Banks.FirstOrDefaultAsync(x => x.TenantId == tenant && x.Name == bankName, cancellationToken);
+                if (bank == null)
+                {
+                    var code = new string(bankName.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+                    if (code.Length > 12) code = code[..12];
+                    if (string.IsNullOrWhiteSpace(code)) code = "BANK";
+                    var uniqueCode = $"{code}-{DateTime.UtcNow:HHmmss}";
+                    bank = new Bank
+                    {
+                        TenantId = tenant,
+                        Code = uniqueCode,
+                        Name = bankName,
+                        DefaultCurrency = currency.ToUpperInvariant(),
+                        Active = true
+                    };
+                    _context.Banks.Add(bank);
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+            }
+
+            var batch = new PortfolioBatch
+            {
+                TenantId = tenant,
+                BankId = bank?.Id,
+                BatchCode = $"CART-{DateTime.UtcNow:yyyy}-{await _context.PortfolioBatches.CountAsync(cancellationToken) + 1:0000}",
+                Name = name.Trim(),
+                SourceEntity = sourceEntity.Trim(),
+                Currency = currency.ToUpperInvariant(),
+                CollectionType = collectionType,
+                FileName = file.FileName,
+                FileType = Path.GetExtension(file.FileName).TrimStart('.').ToLowerInvariant(),
+                TotalRecords = preview.TotalRowsDetected,
+                ValidRecords = preview.ValidRows,
+                InvalidRecords = preview.InvalidRows,
+                TotalDebtAmount = preview.TotalDebtAmount,
+                ImportedBy = _currentUser.Username
+            };
+
+            _context.PortfolioBatches.Add(batch);
+            await _context.SaveChangesAsync(cancellationToken);
+
+            var existingClients = await _context.Clients
+                .Where(c => c.TenantId == tenant && !c.IsDeleted)
+                .ToDictionaryAsync(c => c.DocumentNumber.Trim().ToUpperInvariant(), cancellationToken);
+
+            var existingAccountsByBank = bank != null
+                ? await _context.PortfolioAccounts
+                    .Where(a => a.TenantId == tenant && a.BankId == bank.Id && !a.IsDeleted)
+                    .ToDictionaryAsync(a => a.ExternalAccountNumber.Trim().ToUpperInvariant(), cancellationToken)
+                : new Dictionary<string, PortfolioAccount>();
+
+            var seenAccountsInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var errorLogs = new List<object>();
+            int createdRecords = 0, updatedRecords = 0, skippedDuplicates = 0;
+
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                var rowNum = i + 2;
+                if (!IsValid(row))
+                {
+                    errorLogs.Add(new { row = rowNum, error = "Documento/cuenta, nombre del deudor y saldo válido son obligatorios." });
+                    continue;
+                }
+
+                var doc = Get(row, "documentnumber", "documento", "cedula").Trim();
+                var extAcc = Get(row, "externalaccountnumber", "cuenta", "tarjeta", "account").Trim();
+                var debtorName = Get(row, "debtorname", "nombre", "cliente").Trim();
+                var phone = Get(row, "phone", "telefono", "celular").Trim();
+                var secPhone = Get(row, "secondaryphone", "telefonosecundario", "telefono2").Trim();
+                var email = Get(row, "email", "correo").Trim();
+                var address = Get(row, "address", "direccion").Trim();
+                var productName = Get(row, "productname", "producto").Trim();
+                var totalDebt = GetDebt(row);
+                var dpd = int.TryParse(Get(row, "dayspastdue", "dias_atraso", "dpd"), out var d) ? d : 0;
+                var preapprovedCard = Get(row, "tarjetapreaprobada", "preapprovedcard", "ofertatc").Trim();
+                var preapprovedLimit = decimal.TryParse(Get(row, "limitepreaprobado", "preapprovedlimit"), NumberStyles.Any, CultureInfo.InvariantCulture, out var lim) ? lim : (decimal?)null;
+                var hasPreapproved = !string.IsNullOrWhiteSpace(preapprovedCard) && !preapprovedCard.Equals("Ninguna", StringComparison.OrdinalIgnoreCase) && !preapprovedCard.Equals("No", StringComparison.OrdinalIgnoreCase);
+
+                if (string.IsNullOrWhiteSpace(extAcc))
+                    extAcc = $"ACC-{doc}-{rowNum}";
+
+                if (!seenAccountsInFile.Add(extAcc))
+                {
+                    skippedDuplicates++;
+                    errorLogs.Add(new { row = rowNum, account = extAcc, error = "Cuenta duplicada dentro del mismo archivo (omitida)." });
+                    continue;
+                }
+
+                // 1. Upsert Client by (TenantId, DocumentNumber)
+                Client? client = null;
+                if (!string.IsNullOrWhiteSpace(doc))
+                {
+                    var docKey = doc.ToUpperInvariant();
+                    if (!existingClients.TryGetValue(docKey, out client))
+                    {
+                        var safeEmail = string.IsNullOrWhiteSpace(email) ? $"{doc.Replace("-", "")}@sin-correo.local" : email;
+                        if (await _context.Clients.AnyAsync(c => c.TenantId == tenant && c.Email == safeEmail, cancellationToken))
+                            safeEmail = $"{doc.Replace("-", "")}.{rowNum}@sin-correo.local";
+
+                        client = new Client
+                        {
+                            TenantId = tenant,
+                            DocumentNumber = doc,
+                            FullName = debtorName,
+                            Phone = string.IsNullOrWhiteSpace(phone) ? "N/A" : phone,
+                            Email = safeEmail,
+                            Address = address,
+                            RiskLevel = dpd >= 90 ? RiskLevel.High : dpd >= 30 ? RiskLevel.Medium : RiskLevel.Low,
+                            HasPreapprovedCard = hasPreapproved,
+                            PreapprovedCardName = hasPreapproved ? preapprovedCard : null,
+                            PreapprovedLimit = hasPreapproved ? preapprovedLimit : null,
+                            Active = true
+                        };
+                        _context.Clients.Add(client);
+                        await _context.SaveChangesAsync(cancellationToken);
+                        existingClients[docKey] = client;
+
+                        if (!string.IsNullOrWhiteSpace(phone))
+                        {
+                            _context.ClientPhones.Add(new ClientPhone
+                            {
+                                TenantId = tenant,
+                                ClientId = client.Id,
+                                PhoneNumber = phone,
+                                Type = PhoneType.Mobile,
+                                Status = PhoneStatus.ActiveValidated,
+                                IsPrimary = true,
+                                IsWhatsAppEnabled = true,
+                                Active = true
+                            });
+                        }
+                        if (!string.IsNullOrWhiteSpace(secPhone))
+                        {
+                            _context.ClientPhones.Add(new ClientPhone
+                            {
+                                TenantId = tenant,
+                                ClientId = client.Id,
+                                PhoneNumber = secPhone,
+                                Type = PhoneType.Home,
+                                Status = PhoneStatus.ActiveValidated,
+                                IsPrimary = false,
+                                Active = true
+                            });
+                        }
+                    }
+                    else
+                    {
+                        if (hasPreapproved)
+                        {
+                            client.HasPreapprovedCard = true;
+                            client.PreapprovedCardName = preapprovedCard;
+                            client.PreapprovedLimit = preapprovedLimit ?? client.PreapprovedLimit;
+                        }
+                        if (!string.IsNullOrWhiteSpace(phone) && string.IsNullOrWhiteSpace(client.Phone))
+                            client.Phone = phone;
+                    }
+                }
+
+                // 2. Upsert PortfolioAccount by (TenantId, BankId, ExternalAccountNumber)
+                var accKey = extAcc.ToUpperInvariant();
+                if (existingAccountsByBank.TryGetValue(accKey, out var existingAcc))
+                {
+                    var prevDebt = existingAcc.TotalDebt;
+                    var prevDpd = existingAcc.DaysPastDue;
+                    existingAcc.TotalDebt = totalDebt;
+                    existingAcc.DaysPastDue = dpd;
+                    if (!string.IsNullOrWhiteSpace(phone)) existingAcc.Phone = phone;
+                    if (!string.IsNullOrWhiteSpace(secPhone)) existingAcc.SecondaryPhone = secPhone;
+                    if (!string.IsNullOrWhiteSpace(email)) existingAcc.Email = email;
+                    if (!string.IsNullOrWhiteSpace(productName)) existingAcc.ProductName = productName;
+                    if (client != null) existingAcc.ClientId = client.Id;
+                    existingAcc.ExtraDataJson = JsonSerializer.Serialize(row);
+                    updatedRecords++;
+                    AddAudit(tenant, existingAcc.Id, "AccountUpsertUpdated", $"Deuda:{prevDebt:N2}/DPD:{prevDpd}", $"Deuda:{totalDebt:N2}/DPD:{dpd}", $"Actualizado desde carga {batch.BatchCode}");
+                }
+                else
+                {
+                    var newAcc = ToAccount(batch, row);
+                    newAcc.ExternalAccountNumber = extAcc;
+                    newAcc.BankId = bank?.Id;
+                    newAcc.ClientId = client?.Id;
+                    if (!string.IsNullOrWhiteSpace(secPhone)) newAcc.SecondaryPhone = secPhone;
+                    if (!string.IsNullOrWhiteSpace(email)) newAcc.Email = email;
+                    if (!string.IsNullOrWhiteSpace(address)) newAcc.Address = address;
+                    batch.Accounts.Add(newAcc);
+                    existingAccountsByBank[accKey] = newAcc;
+                    createdRecords++;
+                }
+            }
+
+            batch.CreatedRecords = createdRecords;
+            batch.UpdatedRecords = updatedRecords;
+            batch.SkippedDuplicates = skippedDuplicates;
+            batch.ErrorLogsJson = errorLogs.Count > 0 ? JsonSerializer.Serialize(errorLogs) : null;
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return Map(batch);
         }
 
         public async Task<PagedResponseDto<PortfolioBatchDto>> GetPagedAsync(int pageNumber, int pageSize, string? search, CancellationToken cancellationToken = default) { var q = _context.PortfolioBatches.Include(x => x.Accounts).Where(x => x.TenantId == RequireTenant()).AsNoTracking(); if (!string.IsNullOrWhiteSpace(search)) q = q.Where(x => x.Name.Contains(search) || x.SourceEntity.Contains(search)); var total = await q.CountAsync(cancellationToken); var items = await q.OrderByDescending(x => x.CreationDate).Skip((pageNumber - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken); return new() { Items = items.Select(Map).ToList(), PageNumber = pageNumber, PageSize = pageSize, TotalCount = total }; }
@@ -156,7 +366,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                  x.PaymentPlans.Any(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active)), cancellationToken);
             var totalAssignedDebt = await q.SumAsync(x => (decimal?)x.TotalDebt, cancellationToken) ?? 0m;
             var paidFromPayments = await _context.PortfolioAccountPayments.AsNoTracking()
-                .Where(p => p.TenantId == tenantId && !p.IsDeleted && !p.IsReversed && p.PortfolioAccount.AssignedCollectorId == id)
+                .Where(p => p.TenantId == tenantId && !p.IsDeleted && !p.IsReversed && p.ReconciliationStatus == PaymentReconciliationStatus.Reconciled && p.PortfolioAccount.AssignedCollectorId == id)
                 .SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0m;
             var paidFromStatus = await q.Where(x => x.Status == PortfolioAccountStatus.Paid && x.PaidAmount == 0m).SumAsync(x => (decimal?)x.TotalDebt, cancellationToken) ?? 0m;
             var recoveredAmount = paidFromPayments + paidFromStatus;
@@ -570,6 +780,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
             var paymentAmount = Math.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
             var paymentDate = request.PaymentDate ?? DateTime.UtcNow;
+            var isSupervisorOrAdmin = _currentUser.Role is AppRoles.TenantAdmin or AppRoles.Supervisor or AppRoles.SuperAdmin;
 
             await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
             try
@@ -590,92 +801,39 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     EvidenceContentType = request.EvidenceContentType?.Trim(),
                     EvidenceDataBase64 = request.EvidenceDataBase64,
                     Notes = request.Notes?.Trim(),
+                    ReconciliationStatus = isSupervisorOrAdmin ? PaymentReconciliationStatus.Reconciled : PaymentReconciliationStatus.Reported,
+                    ApprovedByUserId = isSupervisorOrAdmin ? userId : null,
+                    ApprovedAt = isSupervisorOrAdmin ? DateTime.UtcNow : null,
                     CreatedByUserId = userId,
                     Active = true
                 };
 
                 _context.PortfolioAccountPayments.Add(payment);
 
-                if (activePlan != null)
+                if (isSupervisorOrAdmin)
                 {
-                    var remaining = paymentAmount;
-                    foreach (var inst in activePlan.Installments.OrderBy(i => i.InstallmentNumber))
-                    {
-                        if (remaining <= 0) break;
-                        var instPending = Math.Max(0m, inst.ScheduledAmount - inst.PaidAmount);
-                        if (instPending <= 0) continue;
-
-                        var applied = Math.Min(remaining, instPending);
-                        inst.PaidAmount = Math.Round(inst.PaidAmount + applied, 2, MidpointRounding.AwayFromZero);
-                        remaining = Math.Round(remaining - applied, 2, MidpointRounding.AwayFromZero);
-                        if (inst.PaidAmount >= inst.ScheduledAmount)
-                        {
-                            inst.Status = InstallmentStatus.Paid;
-                            inst.PaidDate = paymentDate;
-                        }
-                        else
-                        {
-                            inst.Status = InstallmentStatus.PartiallyPaid;
-                        }
-                    }
-
-                    if (activePlan.Installments.All(i => i.Status == InstallmentStatus.Paid))
-                    {
-                        activePlan.Status = PaymentPlanStatus.Completed;
-                    }
-                    else
-                    {
-                        var nextInst = activePlan.Installments.Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).FirstOrDefault();
-                        account.NextPromiseDate = nextInst?.DueDate;
-                        account.NextPromiseAmount = nextInst != null ? Math.Max(0m, nextInst.ScheduledAmount - nextInst.PaidAmount) : null;
-                    }
-                }
-
-                account.PaidAmount = Math.Round(account.PaidAmount + paymentAmount, 2, MidpointRounding.AwayFromZero);
-                account.LastActionDate = DateTime.UtcNow;
-                var targetTotal = activePlan != null ? activePlan.AgreedTotalAmount : account.TotalDebt;
-                if (account.PaidAmount >= targetTotal || (activePlan != null && activePlan.Status == PaymentPlanStatus.Completed))
-                {
-                    account.Status = PortfolioAccountStatus.Paid;
-                    account.LifecycleStatus = CaseLifecycleStatus.Completed;
-                    account.NextPromiseDate = null;
-                    account.NextPromiseAmount = null;
+                    ApplyReconciledPaymentToAccount(account, activePlan, paymentAmount, paymentDate);
+                    AddAudit(tenantId, accountId, "PaymentReconciled", null, $"{payment.ReceiptNumber} ({paymentAmount:N2})", request.Notes ?? "Pago registrado y conciliado.");
                 }
                 else
                 {
-                    account.Status = PortfolioAccountStatus.PaymentAgreement;
-                    if (account.LifecycleStatus is CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress)
-                        account.LifecycleStatus = CaseLifecycleStatus.Managed;
+                    account.LastActionDate = DateTime.UtcNow;
+                    AddAudit(tenantId, accountId, "PaymentReported", null, $"{payment.ReceiptNumber} ({paymentAmount:N2})", request.Notes ?? "Pago reportado por agente pendiente de conciliación.");
                 }
-                AddAudit(tenantId, accountId, "PaymentRegistered", null, $"{payment.ReceiptNumber} ({paymentAmount:N2})", request.Notes ?? "Abono registrado al caso.");
 
                 if (account.PortfolioBatch.Status == PortfolioBatchStatus.Assigned)
                     account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress;
 
                 await _context.SaveChangesAsync(cancellationToken);
 
-                if (await _context.PortfolioAccounts.Where(x => x.PortfolioBatchId == account.PortfolioBatchId).AllAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken))
+                if (isSupervisorOrAdmin && await _context.PortfolioAccounts.Where(x => x.PortfolioBatchId == account.PortfolioBatchId).AllAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken))
                 {
                     account.PortfolioBatch.Status = PortfolioBatchStatus.Completed;
                     await _context.SaveChangesAsync(cancellationToken);
                 }
 
                 await tx.CommitAsync(cancellationToken);
-
-                return new PortfolioAccountPaymentDto
-                {
-                    Id = payment.Id,
-                    PortfolioAccountId = payment.PortfolioAccountId,
-                    PaymentPlanId = payment.PaymentPlanId,
-                    ReceiptNumber = payment.ReceiptNumber,
-                    PaymentDate = payment.PaymentDate,
-                    Amount = payment.Amount,
-                    PaymentMethod = payment.PaymentMethod,
-                    ReferenceNumber = payment.ReferenceNumber,
-                    Notes = payment.Notes,
-                    IsReversed = payment.IsReversed,
-                    CreatedBy = _currentUser.Username
-                };
+                return MapPayment(payment, account, _currentUser.Username);
             }
             catch
             {
@@ -683,6 +841,175 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 throw;
             }
         }
+
+        public async Task<IReadOnlyList<PortfolioAccountPaymentDto>> GetReportedPaymentsAsync(PaymentReconciliationStatus? status = null, CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var targetStatus = status ?? PaymentReconciliationStatus.Reported;
+            var items = await _context.PortfolioAccountPayments.AsNoTracking()
+                .Include(x => x.PortfolioAccount)
+                .Include(x => x.ApprovedByUser)
+                .Where(x => x.TenantId == tenantId && !x.IsDeleted && !x.IsReversed && x.ReconciliationStatus == targetStatus)
+                .OrderByDescending(x => x.PaymentDate)
+                .Take(200)
+                .ToListAsync(cancellationToken);
+
+            return items.Select(x => MapPayment(x, x.PortfolioAccount, x.CreateBy, x.ApprovedByUser?.FullName)).ToList();
+        }
+
+        public async Task<PortfolioAccountPaymentDto> ReconcilePaymentAsync(int paymentId, CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var userId = RequireUser();
+            var payment = await _context.PortfolioAccountPayments
+                .Include(x => x.PortfolioAccount).ThenInclude(a => a.PortfolioBatch)
+                .FirstOrDefaultAsync(x => x.Id == paymentId && x.TenantId == tenantId && !x.IsDeleted, cancellationToken)
+                ?? throw new BusinessException("PAY_404", "Pago no encontrado.", HttpStatusCode.NotFound);
+
+            if (payment.ReconciliationStatus == PaymentReconciliationStatus.Reconciled)
+                throw new BusinessException("PAY_REC_001", "Este pago ya fue conciliado.", HttpStatusCode.BadRequest);
+            if (payment.IsReversed)
+                throw new BusinessException("PAY_REC_002", "No se puede conciliar un pago reversado.", HttpStatusCode.BadRequest);
+
+            var activePlan = payment.PaymentPlanId.HasValue
+                ? await _context.PortfolioPaymentPlans.Include(p => p.Installments).FirstOrDefaultAsync(p => p.Id == payment.PaymentPlanId.Value && !p.IsDeleted, cancellationToken)
+                : null;
+
+            payment.ReconciliationStatus = PaymentReconciliationStatus.Reconciled;
+            payment.ApprovedByUserId = userId;
+            payment.ApprovedAt = DateTime.UtcNow;
+            payment.RejectionReason = null;
+
+            ApplyReconciledPaymentToAccount(payment.PortfolioAccount, activePlan, payment.Amount, payment.PaymentDate);
+            AddAudit(tenantId, payment.PortfolioAccountId, "PaymentReconciled", nameof(PaymentReconciliationStatus.Reported), nameof(PaymentReconciliationStatus.Reconciled), $"Pago {payment.ReceiptNumber} conciliado por {_currentUser.Username}.");
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return MapPayment(payment, payment.PortfolioAccount, payment.CreateBy, _currentUser.Username);
+        }
+
+        public async Task<PortfolioAccountPaymentDto> RejectReportedPaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(reason))
+                throw new BusinessException("PAY_REJ_001", "El motivo de rechazo es obligatorio.", HttpStatusCode.BadRequest);
+
+            var tenantId = RequireTenant();
+            var userId = RequireUser();
+            var payment = await _context.PortfolioAccountPayments
+                .Include(x => x.PortfolioAccount)
+                .FirstOrDefaultAsync(x => x.Id == paymentId && x.TenantId == tenantId && !x.IsDeleted, cancellationToken)
+                ?? throw new BusinessException("PAY_404", "Pago no encontrado.", HttpStatusCode.NotFound);
+
+            if (payment.ReconciliationStatus != PaymentReconciliationStatus.Reported)
+                throw new BusinessException("PAY_REJ_002", "Solo se pueden rechazar pagos en estado Reportado.", HttpStatusCode.BadRequest);
+
+            payment.ReconciliationStatus = PaymentReconciliationStatus.Rejected;
+            payment.RejectionReason = reason.Trim();
+            payment.ApprovedByUserId = userId;
+            payment.ApprovedAt = DateTime.UtcNow;
+
+            AddAudit(tenantId, payment.PortfolioAccountId, "PaymentRejected", nameof(PaymentReconciliationStatus.Reported), nameof(PaymentReconciliationStatus.Rejected), reason.Trim());
+            await _context.SaveChangesAsync(cancellationToken);
+            return MapPayment(payment, payment.PortfolioAccount, payment.CreateBy, _currentUser.Username);
+        }
+
+        public async Task<IReadOnlyList<PortfolioAccountDto>> GetEscalationsAsync(CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            return await _context.PortfolioAccounts.AsNoTracking()
+                .Include(x => x.PortfolioBatch)
+                .Include(x => x.AssignedCollector)
+                .Where(x => x.TenantId == tenantId && !x.IsDeleted &&
+                            (x.Status == PortfolioAccountStatus.RefusedToPay ||
+                             x.Status == PortfolioAccountStatus.Returned ||
+                             x.LifecycleStatus == CaseLifecycleStatus.Returned ||
+                             x.Status == PortfolioAccountStatus.LegalEscalation))
+                .OrderByDescending(x => x.EscalatedAt ?? x.ReturnedAt ?? x.LastActionDate ?? x.CreationDate)
+                .Take(100)
+                .Select(MapAccountExpression())
+                .ToListAsync(cancellationToken);
+        }
+
+        private static void ApplyReconciledPaymentToAccount(PortfolioAccount account, PortfolioPaymentPlan? activePlan, decimal paymentAmount, DateTime paymentDate)
+        {
+            if (activePlan != null)
+            {
+                var remaining = paymentAmount;
+                foreach (var inst in activePlan.Installments.OrderBy(i => i.InstallmentNumber))
+                {
+                    if (remaining <= 0) break;
+                    var instPending = Math.Max(0m, inst.ScheduledAmount - inst.PaidAmount);
+                    if (instPending <= 0) continue;
+
+                    var applied = Math.Min(remaining, instPending);
+                    inst.PaidAmount = Math.Round(inst.PaidAmount + applied, 2, MidpointRounding.AwayFromZero);
+                    remaining = Math.Round(remaining - applied, 2, MidpointRounding.AwayFromZero);
+                    if (inst.PaidAmount >= inst.ScheduledAmount)
+                    {
+                        inst.Status = InstallmentStatus.Paid;
+                        inst.PaidDate = paymentDate;
+                    }
+                    else
+                    {
+                        inst.Status = InstallmentStatus.PartiallyPaid;
+                    }
+                }
+
+                if (activePlan.Installments.All(i => i.Status == InstallmentStatus.Paid))
+                {
+                    activePlan.Status = PaymentPlanStatus.Completed;
+                }
+                else
+                {
+                    var nextInst = activePlan.Installments.Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).FirstOrDefault();
+                    account.NextPromiseDate = nextInst?.DueDate;
+                    account.NextPromiseAmount = nextInst != null ? Math.Max(0m, nextInst.ScheduledAmount - nextInst.PaidAmount) : null;
+                }
+            }
+
+            account.PaidAmount = Math.Round(account.PaidAmount + paymentAmount, 2, MidpointRounding.AwayFromZero);
+            account.LastActionDate = DateTime.UtcNow;
+            var targetTotal = activePlan != null ? activePlan.AgreedTotalAmount : account.TotalDebt;
+            if (account.PaidAmount >= targetTotal || (activePlan != null && activePlan.Status == PaymentPlanStatus.Completed))
+            {
+                account.Status = PortfolioAccountStatus.Paid;
+                account.LifecycleStatus = CaseLifecycleStatus.Completed;
+                account.NextPromiseDate = null;
+                account.NextPromiseAmount = null;
+            }
+            else
+            {
+                account.Status = PortfolioAccountStatus.PaymentAgreement;
+                if (account.LifecycleStatus is CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress)
+                    account.LifecycleStatus = CaseLifecycleStatus.Managed;
+            }
+        }
+
+        private static PortfolioAccountPaymentDto MapPayment(PortfolioAccountPayment payment, PortfolioAccount? account, string createdBy, string? approvedByName = null) => new()
+        {
+            Id = payment.Id,
+            PortfolioAccountId = payment.PortfolioAccountId,
+            DebtorName = account?.DebtorName,
+            ExternalAccountNumber = account?.ExternalAccountNumber,
+            PaymentPlanId = payment.PaymentPlanId,
+            ReceiptNumber = payment.ReceiptNumber,
+            PaymentDate = payment.PaymentDate,
+            Amount = payment.Amount,
+            PaymentMethod = payment.PaymentMethod,
+            ReferenceNumber = payment.ReferenceNumber,
+            EvidenceFileName = payment.EvidenceFileName,
+            EvidenceContentType = payment.EvidenceContentType,
+            EvidenceDataBase64 = payment.EvidenceDataBase64,
+            Notes = payment.Notes,
+            ReconciliationStatus = payment.ReconciliationStatus,
+            ApprovedByUserId = payment.ApprovedByUserId,
+            ApprovedByName = approvedByName,
+            ApprovedAt = payment.ApprovedAt,
+            RejectionReason = payment.RejectionReason,
+            IsReversed = payment.IsReversed,
+            ReversalReason = payment.ReversalReason,
+            ReversedAt = payment.ReversedAt,
+            CreatedBy = createdBy
+        };
 
         public async Task<PortfolioAccountPaymentDto> ReverseAccountPaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
         {
@@ -1038,7 +1365,129 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     .ToList()
             };
         }
-        public async Task<PortfolioAccountActionDto> AddActionAsync(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken = default) { var account = await _context.PortfolioAccounts.Include(x => x.PortfolioBatch).FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); EnsureCollectorOwnsAccount(account); EnsureCaseNotReturnedForCollector(account); await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromiseDate <= DateTime.UtcNow) throw new BusinessException("COLL_001", "La fecha de promesa debe ser futura.", HttpStatusCode.BadRequest); if (request.Outcome == CollectionOutcome.PromiseToPay && request.PromisedAmount <= 0) throw new BusinessException("COLL_002", "El monto prometido debe ser positivo.", HttpStatusCode.BadRequest); var action = new PortfolioAccountAction { TenantId = account.TenantId, PortfolioAccountId = accountId, ActionDate = DateTime.UtcNow, Channel = request.Channel, Outcome = request.Outcome, ResultingStatus = request.NewStatus, Notes = request.Notes, PromiseDate = request.PromiseDate, PromisedAmount = request.PromisedAmount, CreatedByUserId = RequireUser() }; account.Status = request.NewStatus; if (request.NewStatus == PortfolioAccountStatus.Paid) account.LifecycleStatus = CaseLifecycleStatus.Completed; else if (account.LifecycleStatus is CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress) account.LifecycleStatus = CaseLifecycleStatus.Managed; account.LastActionDate = action.ActionDate; account.NextPromiseDate = request.PromiseDate; account.NextPromiseAmount = request.PromisedAmount; if (account.PortfolioBatch.Status == PortfolioBatchStatus.Assigned) account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress; _context.PortfolioAccountActions.Add(action); await _context.SaveChangesAsync(cancellationToken); if (await _context.PortfolioAccounts.Where(x => x.PortfolioBatchId == account.PortfolioBatchId).AllAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken)) { account.PortfolioBatch.Status = PortfolioBatchStatus.Completed; await _context.SaveChangesAsync(cancellationToken); } return new() { Id = action.Id, PortfolioAccountId = accountId, ActionDate = action.ActionDate, Channel = action.Channel, Outcome = action.Outcome, ResultingStatus = action.ResultingStatus, Notes = action.Notes, PromiseDate = action.PromiseDate, PromisedAmount = action.PromisedAmount, CreatedBy = _currentUser.Username }; }
+        public async Task<PortfolioAccountActionDto> AddActionAsync(int accountId, LogAccountActionRequestDto request, CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenant();
+            var account = await _context.PortfolioAccounts.Include(x => x.PortfolioBatch).FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == tenantId, cancellationToken) ?? throw NotFound();
+            EnsureCollectorOwnsAccount(account);
+            EnsureCaseNotReturnedForCollector(account);
+            await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken);
+
+            // Business Rule: Paid (PAGO) or Returned (DEVUELTO) cases block new promises/collection actions unless reopened by Supervisor/Admin
+            if (account.Status == PortfolioAccountStatus.Paid || account.Status == PortfolioAccountStatus.Returned || account.LifecycleStatus == CaseLifecycleStatus.Returned)
+                throw new BusinessException("CASE_LOCKED", "El caso está en estado PAGO o DEVUELTO y no admite nuevas gestiones o promesas hasta ser reabierto por un Supervisor.", HttpStatusCode.BadRequest);
+
+            Disposition? disposition = null;
+            if (request.DispositionId.HasValue)
+            {
+                disposition = await _context.Dispositions.Include(d => d.Category)
+                    .FirstOrDefaultAsync(d => d.Id == request.DispositionId.Value && d.TenantId == tenantId && !d.IsDeleted, cancellationToken)
+                    ?? throw new BusinessException("DISP_404", "Tipificación no encontrada.", HttpStatusCode.BadRequest);
+
+                if (disposition.RequiresCallbackDate && !request.CallbackScheduledAt.HasValue)
+                    throw new BusinessException("COLL_CALLBACK_REQUIRED", "Esta tipificación exige una fecha y hora de callback.", HttpStatusCode.BadRequest);
+
+                if (disposition.RequiresPromiseAmountAndDate && (!request.PromiseDate.HasValue || !request.PromisedAmount.HasValue || request.PromisedAmount <= 0))
+                    throw new BusinessException("COLL_PROMISE_REQUIRED", "Esta tipificación exige fecha y monto positivo de promesa de pago.", HttpStatusCode.BadRequest);
+            }
+
+            if (request.Outcome == CollectionOutcome.PromiseToPay && (!request.PromiseDate.HasValue || request.PromiseDate <= DateTime.UtcNow))
+                throw new BusinessException("COLL_001", "La fecha de promesa debe ser futura.", HttpStatusCode.BadRequest);
+            if (request.Outcome == CollectionOutcome.PromiseToPay && (!request.PromisedAmount.HasValue || request.PromisedAmount <= 0))
+                throw new BusinessException("COLL_002", "El monto prometido debe ser positivo.", HttpStatusCode.BadRequest);
+
+            // Business Rule: RefusedToPay (NEGADO_A_PAGO) requires mandatory observation/reason and goes to Supervisor escalations inbox
+            if (request.NewStatus == PortfolioAccountStatus.RefusedToPay)
+            {
+                if (string.IsNullOrWhiteSpace(request.Notes))
+                    throw new BusinessException("COLL_REFUSAL_REASON", "Para marcar un caso como Negado a Pago es obligatorio registrar el motivo u observación.", HttpStatusCode.BadRequest);
+                account.RefusalReason = request.Notes.Trim();
+                account.EscalatedAt = DateTime.UtcNow;
+            }
+
+            var phoneStatus = request.PhoneStatusAtAction;
+            if (!phoneStatus.HasValue && !string.IsNullOrWhiteSpace(request.PhoneUsed) && account.ClientId.HasValue)
+            {
+                var trimmedPhone = request.PhoneUsed.Trim();
+                phoneStatus = await _context.ClientPhones.AsNoTracking()
+                    .Where(p => p.TenantId == tenantId && p.ClientId == account.ClientId.Value && p.PhoneNumber == trimmedPhone && !p.IsDeleted)
+                    .Select(p => (PhoneStatus?)p.Status)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
+            var prevStatus = account.Status.ToString();
+            var action = new PortfolioAccountAction
+            {
+                TenantId = account.TenantId,
+                PortfolioAccountId = accountId,
+                ActionDate = DateTime.UtcNow,
+                Channel = request.Channel,
+                Outcome = request.Outcome,
+                ResultingStatus = request.NewStatus,
+                PhoneUsed = request.PhoneUsed?.Trim(),
+                PhoneStatusAtAction = phoneStatus,
+                DispositionCategoryId = disposition?.CategoryId ?? request.DispositionCategoryId,
+                DispositionId = disposition?.Id ?? request.DispositionId,
+                CallbackScheduledAt = request.CallbackScheduledAt,
+                Notes = request.Notes?.Trim() ?? string.Empty,
+                PromiseDate = request.PromiseDate,
+                PromisedAmount = request.PromisedAmount,
+                CreatedByUserId = RequireUser()
+            };
+
+            account.Status = request.NewStatus;
+            if (request.NewStatus == PortfolioAccountStatus.Paid)
+                account.LifecycleStatus = CaseLifecycleStatus.Completed;
+            else if (request.NewStatus == PortfolioAccountStatus.Returned)
+            {
+                account.LifecycleStatus = CaseLifecycleStatus.Returned;
+                account.ReturnedAt = DateTime.UtcNow;
+                account.ReturnedReason = request.Notes?.Trim();
+            }
+            else if (account.LifecycleStatus is CaseLifecycleStatus.New or CaseLifecycleStatus.InProgress)
+                account.LifecycleStatus = CaseLifecycleStatus.Managed;
+
+            account.LastActionDate = action.ActionDate;
+            account.NextCallbackDate = request.CallbackScheduledAt ?? account.NextCallbackDate;
+            account.LastDispositionId = action.DispositionId ?? account.LastDispositionId;
+            if (request.PromiseDate.HasValue) account.NextPromiseDate = request.PromiseDate;
+            if (request.PromisedAmount.HasValue) account.NextPromiseAmount = request.PromisedAmount;
+
+            if (account.PortfolioBatch.Status == PortfolioBatchStatus.Assigned)
+                account.PortfolioBatch.Status = PortfolioBatchStatus.InProgress;
+
+            _context.PortfolioAccountActions.Add(action);
+            if (prevStatus != request.NewStatus.ToString())
+                AddAudit(tenantId, accountId, request.NewStatus == PortfolioAccountStatus.RefusedToPay ? "CaseEscalatedRefusal" : "CaseStatusChanged", prevStatus, request.NewStatus.ToString(), action.Notes);
+
+            await _context.SaveChangesAsync(cancellationToken);
+
+            if (await _context.PortfolioAccounts.Where(x => x.PortfolioBatchId == account.PortfolioBatchId).AllAsync(x => x.Status == PortfolioAccountStatus.Paid, cancellationToken))
+            {
+                account.PortfolioBatch.Status = PortfolioBatchStatus.Completed;
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            return new PortfolioAccountActionDto
+            {
+                Id = action.Id,
+                PortfolioAccountId = accountId,
+                ActionDate = action.ActionDate,
+                Channel = action.Channel,
+                Outcome = action.Outcome,
+                ResultingStatus = action.ResultingStatus,
+                PhoneUsed = action.PhoneUsed,
+                DispositionCategoryId = action.DispositionCategoryId,
+                DispositionCategoryName = disposition?.Category?.Name,
+                DispositionId = action.DispositionId,
+                DispositionName = disposition?.Name,
+                CallbackScheduledAt = action.CallbackScheduledAt,
+                Notes = action.Notes,
+                PromiseDate = action.PromiseDate,
+                PromisedAmount = action.PromisedAmount,
+                CreatedBy = _currentUser.Username
+            };
+        }
         public async Task<IReadOnlyList<PortfolioAccountActionDto>> GetActionsAsync(int accountId, CancellationToken cancellationToken = default) { var account = await _context.PortfolioAccounts.FirstOrDefaultAsync(x => x.Id == accountId && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); if (_currentUser.Role == AppRoles.Collector && account.AssignedCollectorId != RequireUser()) throw new BusinessException("AUTH_FORBIDDEN", "La cuenta no está asignada al gestor.", HttpStatusCode.Forbidden); return await _context.PortfolioAccountActions.Where(x => x.PortfolioAccountId == accountId).OrderByDescending(x => x.ActionDate).Select(x => new PortfolioAccountActionDto { Id = x.Id, PortfolioAccountId = x.PortfolioAccountId, ActionDate = x.ActionDate, Channel = x.Channel, Outcome = x.Outcome, ResultingStatus = x.ResultingStatus, Notes = x.Notes, PromiseDate = x.PromiseDate, PromisedAmount = x.PromisedAmount, CreatedBy = x.CreateBy }).ToListAsync(cancellationToken); }
         public async Task ArchiveAsync(int id, CancellationToken cancellationToken = default) { var batch = await _context.PortfolioBatches.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); batch.IsDeleted = true; batch.Status = PortfolioBatchStatus.Archived; await _context.SaveChangesAsync(cancellationToken); }
         public async Task<IReadOnlyList<PortfolioMappingTemplateDto>> GetTemplatesAsync(CancellationToken cancellationToken = default) => await _context.PortfolioMappingTemplates.Where(x => x.TenantId == RequireTenant()).Select(x => new PortfolioMappingTemplateDto { Id = x.Id, Name = x.Name, SourceEntity = x.SourceEntity, Currency = x.Currency }).ToListAsync(cancellationToken);
@@ -1053,6 +1502,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         private static decimal GetDebt(Dictionary<string, string> x) => decimal.TryParse(Get(x, "totaldebt", "deuda", "saldo", "balance", "monto"), NumberStyles.Any, CultureInfo.InvariantCulture, out var value) ? value : -1;
         private static string Get(Dictionary<string, string> x, params string[] keys) => keys.Select(Normalize).Select(k => x.TryGetValue(k, out var v) ? v : string.Empty).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? string.Empty;
         private static string? Find(IEnumerable<string> columns, params string[] keys) => columns.FirstOrDefault(c => keys.Contains(c)); private static string Normalize(string x) => x.Trim().ToLowerInvariant().Replace("á", "a").Replace("é", "e").Replace("í", "i").Replace("ó", "o").Replace("ú", "u").Replace(" ", "").Replace("_", "");
-        private static decimal GetDebtValue(PortfolioAccount x) => x.TotalDebt; private static PortfolioBatchDto Map(PortfolioBatch x) => new() { Id = x.Id, BatchCode = x.BatchCode, Name = x.Name, SourceEntity = x.SourceEntity, Currency = x.Currency, CollectionType = x.CollectionType, FileName = x.FileName, FileType = x.FileType, TotalRecords = x.TotalRecords, ValidRecords = x.ValidRecords, InvalidRecords = x.InvalidRecords, AssignedRecords = x.Accounts.Count(a => a.AssignedCollectorId.HasValue), UnassignedRecords = x.Accounts.Count(a => !a.AssignedCollectorId.HasValue), TotalDebtAmount = x.TotalDebtAmount, Status = x.Status, ImportedBy = x.ImportedBy, CreationDate = x.CreationDate }; private static System.Linq.Expressions.Expression<Func<PortfolioAccount, PortfolioAccountDto>> MapAccountExpression() => x => new PortfolioAccountDto { Id = x.Id, PortfolioBatchId = x.PortfolioBatchId, BatchCode = x.PortfolioBatch.BatchCode, BatchName = x.PortfolioBatch.Name, SourceEntity = x.PortfolioBatch.SourceEntity, Currency = x.PortfolioBatch.Currency, CollectionType = x.PortfolioBatch.CollectionType, ExternalAccountNumber = x.ExternalAccountNumber, DocumentNumber = x.DocumentNumber, DebtorName = x.DebtorName, Phone = x.Phone, SecondaryPhone = x.SecondaryPhone, Email = x.Email, Address = x.Address, ProductName = x.ProductName, PrincipalBalance = x.PrincipalBalance, InterestBalance = x.InterestBalance, LateFeeBalance = x.LateFeeBalance, TotalDebt = x.TotalDebt, PaidAmount = x.PaidAmount, RemainingBalance = x.TotalDebt - x.PaidAmount > 0 ? x.TotalDebt - x.PaidAmount : 0, DaysPastDue = x.DaysPastDue, Status = x.Status, LifecycleStatus = x.LifecycleStatus, ReturnedAt = x.ReturnedAt, ReturnedReason = x.ReturnedReason, ReopenedAt = x.ReopenedAt, ReopenedBy = x.ReopenedBy, ReopenReason = x.ReopenReason, AssignedCollectorId = x.AssignedCollectorId, AssignedCollectorName = x.AssignedCollector != null ? x.AssignedCollector.FullName : null, AssignedAt = x.AssignedAt, LastActionDate = x.LastActionDate, NextPromiseDate = x.NextPromiseDate, NextPromiseAmount = x.NextPromiseAmount, HasActivePaymentPlan = x.PaymentPlans.Any(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active), NextPlanDueDate = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (DateTime?)i.DueDate).FirstOrDefault(), NextPlanInstallmentAmount = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (decimal?)(i.ScheduledAmount - i.PaidAmount)).FirstOrDefault(), Notes = x.Notes }; private int RequireTenant() => _currentUser.TenantId ?? throw new BusinessException("TENANT_CONTEXT_REQUIRED", "El tenant activo es obligatorio.", HttpStatusCode.Forbidden); private int RequireUser() => _currentUser.UserId ?? throw new BusinessException("AUTH_REQUIRED", "El usuario autenticado es obligatorio.", HttpStatusCode.Unauthorized); private static BusinessException NotFound() => new("PORT_404", "Cartera o cuenta no encontrada.", HttpStatusCode.NotFound);
+        private static decimal GetDebtValue(PortfolioAccount x) => x.TotalDebt; private static PortfolioBatchDto Map(PortfolioBatch x) => new() { Id = x.Id, BankId = x.BankId, BatchCode = x.BatchCode, Name = x.Name, SourceEntity = x.SourceEntity, Currency = x.Currency, CollectionType = x.CollectionType, FileName = x.FileName, FileType = x.FileType, TotalRecords = x.TotalRecords, ValidRecords = x.ValidRecords, InvalidRecords = x.InvalidRecords, CreatedRecords = x.CreatedRecords, UpdatedRecords = x.UpdatedRecords, SkippedDuplicates = x.SkippedDuplicates, ErrorLogsJson = x.ErrorLogsJson, AssignedRecords = x.Accounts.Count(a => a.AssignedCollectorId.HasValue), UnassignedRecords = x.Accounts.Count(a => !a.AssignedCollectorId.HasValue), TotalDebtAmount = x.TotalDebtAmount, Status = x.Status, ImportedBy = x.ImportedBy, CreationDate = x.CreationDate }; private static System.Linq.Expressions.Expression<Func<PortfolioAccount, PortfolioAccountDto>> MapAccountExpression() => x => new PortfolioAccountDto { Id = x.Id, PortfolioBatchId = x.PortfolioBatchId, BankId = x.BankId, ClientId = x.ClientId, BatchCode = x.PortfolioBatch.BatchCode, BatchName = x.PortfolioBatch.Name, SourceEntity = x.PortfolioBatch.SourceEntity, Currency = x.PortfolioBatch.Currency, CollectionType = x.PortfolioBatch.CollectionType, ExternalAccountNumber = x.ExternalAccountNumber, DocumentNumber = x.DocumentNumber, DebtorName = x.DebtorName, Phone = x.Phone, SecondaryPhone = x.SecondaryPhone, Email = x.Email, Address = x.Address, ProductName = x.ProductName, PrincipalBalance = x.PrincipalBalance, InterestBalance = x.InterestBalance, LateFeeBalance = x.LateFeeBalance, TotalDebt = x.TotalDebt, PaidAmount = x.PaidAmount, RemainingBalance = x.TotalDebt - x.PaidAmount > 0 ? x.TotalDebt - x.PaidAmount : 0, DaysPastDue = x.DaysPastDue, Status = x.Status, LifecycleStatus = x.LifecycleStatus, ReturnedAt = x.ReturnedAt, ReturnedReason = x.ReturnedReason, RefusalReason = x.RefusalReason, EscalatedAt = x.EscalatedAt, ReopenedAt = x.ReopenedAt, ReopenedBy = x.ReopenedBy, ReopenReason = x.ReopenReason, AssignedCollectorId = x.AssignedCollectorId, AssignedCollectorName = x.AssignedCollector != null ? x.AssignedCollector.FullName : null, AssignedAt = x.AssignedAt, LastActionDate = x.LastActionDate, NextCallbackDate = x.NextCallbackDate, NextPromiseDate = x.NextPromiseDate, NextPromiseAmount = x.NextPromiseAmount, HasActivePaymentPlan = x.PaymentPlans.Any(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active), NextPlanDueDate = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (DateTime?)i.DueDate).FirstOrDefault(), NextPlanInstallmentAmount = x.PaymentPlans.Where(p => !p.IsDeleted && p.Status == PaymentPlanStatus.Active).SelectMany(p => p.Installments).Where(i => i.Status != InstallmentStatus.Paid).OrderBy(i => i.InstallmentNumber).Select(i => (decimal?)(i.ScheduledAmount - i.PaidAmount)).FirstOrDefault(), Notes = x.Notes }; private int RequireTenant() => _currentUser.TenantId ?? throw new BusinessException("TENANT_CONTEXT_REQUIRED", "El tenant activo es obligatorio.", HttpStatusCode.Forbidden); private int RequireUser() => _currentUser.UserId ?? throw new BusinessException("AUTH_REQUIRED", "El usuario autenticado es obligatorio.", HttpStatusCode.Unauthorized); private static BusinessException NotFound() => new("PORT_404", "Cartera o cuenta no encontrada.", HttpStatusCode.NotFound);
     }
 }

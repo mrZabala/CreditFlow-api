@@ -30,6 +30,8 @@ namespace CreditFlow.Domain.Entities
         public int LateMinutes { get; set; }
         public int EarlyDepartureMinutes { get; set; }
         public AttendanceStatus Status { get; set; } = AttendanceStatus.Working;
+        public AgentLiveStatus LiveStatus { get; set; } = AgentLiveStatus.Available;
+        public DateTime? LastStatusChangeAt { get; set; }
         public bool PreRegisteredLateArrival { get; set; }
         public TimeSpan? ExpectedLateArrivalTime { get; set; }
         public string? LateNoticeReason { get; set; }

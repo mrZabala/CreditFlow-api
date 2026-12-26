@@ -47,6 +47,13 @@ namespace CreditFlow.DataAccess
         public DbSet<AgentSchedule> AgentSchedules { get; set; }
         public DbSet<AttendanceLog> AttendanceLogs { get; set; }
         public DbSet<AttendanceBreak> AttendanceBreaks { get; set; }
+        public DbSet<Bank> Banks { get; set; }
+        public DbSet<ClientPhone> ClientPhones { get; set; }
+        public DbSet<CardCatalog> CardCatalogs { get; set; }
+        public DbSet<CardLead> CardLeads { get; set; }
+        public DbSet<DispositionCategory> DispositionCategories { get; set; }
+        public DbSet<Disposition> Dispositions { get; set; }
+        public DbSet<ContactTemplate> ContactTemplates { get; set; }
 
         public string CurrentUserName { get; set; } = "system";
         public bool AllowCrossTenantOperations { get; set; }

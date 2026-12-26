@@ -5,6 +5,7 @@ namespace CreditFlow.Common.Constants
         public const string SuperAdmin = "SuperAdmin";
         public const string TenantAdmin = "TenantAdmin";
         public const string Admin = TenantAdmin;
+        public const string Supervisor = "Supervisor";
         public const string Analyst = "Analyst";
         public const string Collector = "Collector";
     }
@@ -24,5 +25,9 @@ namespace CreditFlow.Common.Constants
         public const string CanRegisterPayments = "CanRegisterPayments";
         public const string CanManageCollections = "CanManageCollections";
         public const string CanViewReports = "CanViewReports";
+        public const string CanApproveOperations = "CanApproveOperations";
+        public const string CanManageCardSales = "CanManageCardSales";
+        public const string CanExportReports = "CanExportReports";
+        public const string CanManageWfm = "CanManageWfm";
     }
 }

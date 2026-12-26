@@ -22,6 +22,7 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.Property(x => x.Notes).HasMaxLength(1000);
             builder.Property(x => x.LifecycleStatus).HasDefaultValue(CaseLifecycleStatus.New);
             builder.Property(x => x.ReturnedReason).HasMaxLength(500);
+            builder.Property(x => x.RefusalReason).HasMaxLength(500);
             builder.Property(x => x.ReopenedBy).HasMaxLength(120);
             builder.Property(x => x.ReopenReason).HasMaxLength(500);
             builder.Property(x => x.ExtraDataJson).HasColumnType("nvarchar(max)");
@@ -33,11 +34,15 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.Property(x => x.NextPromiseAmount).HasPrecision(18, 2);
             builder.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.PortfolioBatch).WithMany(x => x.Accounts).HasForeignKey(x => x.PortfolioBatchId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.Bank).WithMany(x => x.PortfolioAccounts).HasForeignKey(x => x.BankId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.AssignedCollector).WithMany().HasForeignKey(x => x.AssignedCollectorId).OnDelete(DeleteBehavior.Restrict);
-            builder.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.Client).WithMany(x => x.PortfolioAccounts).HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.LastDisposition).WithMany().HasForeignKey(x => x.LastDispositionId).OnDelete(DeleteBehavior.Restrict);
             builder.HasIndex(x => new { x.TenantId, x.PortfolioBatchId, x.ExternalAccountNumber }).IsUnique().HasFilter("[IsDeleted] = 0");
+            builder.HasIndex(x => new { x.TenantId, x.BankId, x.ExternalAccountNumber }).IsUnique().HasFilter("[BankId] IS NOT NULL AND [IsDeleted] = 0");
             builder.HasIndex(x => new { x.TenantId, x.AssignedCollectorId, x.Status });
             builder.HasIndex(x => new { x.TenantId, x.DocumentNumber });
+            builder.HasIndex(x => new { x.TenantId, x.NextCallbackDate });
         }
     }
 }

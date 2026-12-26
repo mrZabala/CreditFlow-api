@@ -58,6 +58,13 @@ namespace CreditFlow.Domain.Entities
         public string? EvidenceContentType { get; set; }
         public string? EvidenceDataBase64 { get; set; }
         public string? Notes { get; set; }
+        public PaymentReconciliationStatus ReconciliationStatus { get; set; } = PaymentReconciliationStatus.Reported;
+        public int? ApprovedByUserId { get; set; }
+        public User? ApprovedByUser { get; set; }
+        public DateTime? ApprovedAt { get; set; }
+        public string? RejectionReason { get; set; }
+        public int? ReconciledBatchId { get; set; }
+        public PortfolioBatch? ReconciledBatch { get; set; }
         public bool IsReversed { get; set; }
         public string? ReversalReason { get; set; }
         public DateTime? ReversedAt { get; set; }
@@ -71,10 +78,14 @@ namespace CreditFlow.Domain.Entities
         public Tenant Tenant { get; set; } = null!;
         public int? PortfolioAccountId { get; set; }
         public PortfolioAccount? PortfolioAccount { get; set; }
+        public string EntityType { get; set; } = "PortfolioAccount";
+        public int? EntityId { get; set; }
         public string ActionType { get; set; } = string.Empty;
         public string? PreviousValue { get; set; }
         public string? NewValue { get; set; }
         public string Reason { get; set; } = string.Empty;
+        public int? PerformedByUserId { get; set; }
+        public User? PerformedByUser { get; set; }
         public string PerformedBy { get; set; } = string.Empty;
         public DateTime PerformedAt { get; set; } = DateTime.UtcNow;
     }

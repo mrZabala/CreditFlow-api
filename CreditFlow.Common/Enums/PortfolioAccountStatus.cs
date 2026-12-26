@@ -8,6 +8,8 @@ namespace CreditFlow.Common.Enums
         PaymentAgreement = 4,
         Paid = 5,
         Unreachable = 6,
-        LegalEscalation = 7
+        LegalEscalation = 7,
+        Returned = 8,
+        RefusedToPay = 9
     }
 }

@@ -1,3 +1,4 @@
+using CreditFlow.Common.Enums;
 using CreditFlow.Domain.Entities;
 
 namespace CreditFlow.Domain.Entities.Auth
@@ -14,6 +15,9 @@ namespace CreditFlow.Domain.Entities.Auth
         public Role Role { get; set; } = null!;
         public int? TeamId { get; set; }
         public CollectorTeam? Team { get; set; }
+        public AgentSpecialty AgentSpecialty { get; set; } = AgentSpecialty.Collection;
+        public AgentLiveStatus LiveStatus { get; set; } = AgentLiveStatus.Offline;
+        public DateTime? LiveStatusUpdatedAt { get; set; }
         public DateTime? LastLoginDate { get; set; }
     }
 }
