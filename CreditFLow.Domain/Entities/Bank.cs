@@ -10,6 +10,9 @@ namespace CreditFlow.Domain.Entities
         public string? ContactEmail { get; set; }
         public string? ContactPhone { get; set; }
         public string DefaultCurrency { get; set; } = "DOP";
+        public int LegalContactStartHour { get; set; } = 8;
+        public int LegalContactEndHour { get; set; } = 20;
+        public int MaxDailyContactsPerClient { get; set; } = 3;
         public string? Notes { get; set; }
         public ICollection<PortfolioBatch> PortfolioBatches { get; set; } = new List<PortfolioBatch>();
         public ICollection<PortfolioAccount> PortfolioAccounts { get; set; } = new List<PortfolioAccount>();

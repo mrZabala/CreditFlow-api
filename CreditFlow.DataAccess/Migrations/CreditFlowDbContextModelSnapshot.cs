@@ -493,6 +493,15 @@ namespace CreditFlow.DataAccess.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<int>("LegalContactEndHour")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LegalContactStartHour")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxDailyContactsPerClient")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("ModificationDate")
                         .HasColumnType("datetime2");
 
@@ -1128,6 +1137,70 @@ namespace CreditFlow.DataAccess.Migrations
                     b.ToTable("CollectorTeams", "portfolios");
                 });
 
+            modelBuilder.Entity("CreditFlow.Domain.Entities.CommissionRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("CardActivationBonus")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CreateBy")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("DOP");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MaxDaysPastDue")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinDaysPastDue")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ModificationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<decimal>("RecoveryCommissionPercentage")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "MinDaysPastDue", "MaxDaysPastDue");
+
+                    b.ToTable("CommissionRules", "collections");
+                });
+
             modelBuilder.Entity("CreditFlow.Domain.Entities.ContactTemplate", b =>
                 {
                     b.Property<int>("Id")
@@ -1193,6 +1266,77 @@ namespace CreditFlow.DataAccess.Migrations
                     b.HasIndex("TenantId", "Channel", "Scope");
 
                     b.ToTable("ContactTemplates", "crm");
+                });
+
+            modelBuilder.Entity("CreditFlow.Domain.Entities.DebtorPortalToken", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("ClientId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CreateBy")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsUsed")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ModificationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("PortfolioAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("PortfolioAccountId");
+
+                    b.HasIndex("Token")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("TenantId", "PortfolioAccountId");
+
+                    b.ToTable("DebtorPortalTokens", "collections");
                 });
 
             modelBuilder.Entity("CreditFlow.Domain.Entities.Disposition", b =>
@@ -1998,6 +2142,9 @@ namespace CreditFlow.DataAccess.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("CallDurationSeconds")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("CallbackScheduledAt")
                         .HasColumnType("datetime2");
 
@@ -2022,6 +2169,10 @@ namespace CreditFlow.DataAccess.Migrations
 
                     b.Property<int?>("DispositionId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ExternalCallId")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -2057,6 +2208,10 @@ namespace CreditFlow.DataAccess.Migrations
                     b.Property<decimal?>("PromisedAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("RecordingUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<int>("ResultingStatus")
                         .HasColumnType("int");
@@ -2638,6 +2793,85 @@ namespace CreditFlow.DataAccess.Migrations
                     b.ToTable("PortfolioPaymentPlanInstallments", "collections");
                 });
 
+            modelBuilder.Entity("CreditFlow.Domain.Entities.QaEvaluation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("AgentUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CreateBy")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DispositionAccuracyScore")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("EvaluatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EvaluatorUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Feedback")
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<int>("GreetingScore")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ModificationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ObjectionHandlingScore")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Passed")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("PortfolioAccountActionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("TotalScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<int>("VerificationScore")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentUserId");
+
+                    b.HasIndex("EvaluatorUserId");
+
+                    b.HasIndex("PortfolioAccountActionId");
+
+                    b.HasIndex("TenantId", "AgentUserId", "EvaluatedAt");
+
+                    b.ToTable("QaEvaluations", "collections");
+                });
+
             modelBuilder.Entity("CreditFlow.Domain.Entities.SystemSetting", b =>
                 {
                     b.Property<int>("Id")
@@ -3048,6 +3282,17 @@ namespace CreditFlow.DataAccess.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("CreditFlow.Domain.Entities.CommissionRule", b =>
+                {
+                    b.HasOne("CreditFlow.Domain.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+                });
+
             modelBuilder.Entity("CreditFlow.Domain.Entities.ContactTemplate", b =>
                 {
                     b.HasOne("CreditFlow.Domain.Entities.Tenant", "Tenant")
@@ -3055,6 +3300,40 @@ namespace CreditFlow.DataAccess.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("CreditFlow.Domain.Entities.DebtorPortalToken", b =>
+                {
+                    b.HasOne("CreditFlow.Domain.Entities.Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CreditFlow.Domain.Entities.Auth.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CreditFlow.Domain.Entities.PortfolioAccount", "PortfolioAccount")
+                        .WithMany()
+                        .HasForeignKey("PortfolioAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CreditFlow.Domain.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Client");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("PortfolioAccount");
 
                     b.Navigation("Tenant");
                 });
@@ -3471,6 +3750,41 @@ namespace CreditFlow.DataAccess.Migrations
                         .IsRequired();
 
                     b.Navigation("PaymentPlan");
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("CreditFlow.Domain.Entities.QaEvaluation", b =>
+                {
+                    b.HasOne("CreditFlow.Domain.Entities.Auth.User", "AgentUser")
+                        .WithMany()
+                        .HasForeignKey("AgentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CreditFlow.Domain.Entities.Auth.User", "EvaluatorUser")
+                        .WithMany()
+                        .HasForeignKey("EvaluatorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CreditFlow.Domain.Entities.PortfolioAccountAction", "PortfolioAccountAction")
+                        .WithMany()
+                        .HasForeignKey("PortfolioAccountActionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CreditFlow.Domain.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AgentUser");
+
+                    b.Navigation("EvaluatorUser");
+
+                    b.Navigation("PortfolioAccountAction");
 
                     b.Navigation("Tenant");
                 });

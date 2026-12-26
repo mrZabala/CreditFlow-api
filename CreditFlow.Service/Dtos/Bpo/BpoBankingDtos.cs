@@ -231,6 +231,8 @@ namespace CreditFlow.BussinesLogic.Dtos.Bpo
         public PortfolioAccountStatus ResultingStatus { get; set; }
         public string? PhoneUsed { get; set; }
         public PhoneStatus? PhoneStatusAtAction { get; set; }
+        public int? CallDurationSeconds { get; set; }
+        public string? RecordingUrl { get; set; }
         public int? DispositionCategoryId { get; set; }
         public string? DispositionCategoryName { get; set; }
         public int? DispositionId { get; set; }

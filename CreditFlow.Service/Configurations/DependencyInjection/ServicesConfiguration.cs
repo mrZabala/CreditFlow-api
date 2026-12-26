@@ -45,6 +45,7 @@ namespace CreditFlow.BussinesLogic.Configurations.DependencyInjection
             services.AddScoped<IReportService, ReportService>();
             services.AddScoped<IAttendanceService, AttendanceService>();
             services.AddScoped<IBpoCrmService, BpoCrmService>();
+            services.AddScoped<IEnterpriseBpoService, EnterpriseBpoService>();
 
             var mapperConfiguration = new MapperConfigurationExpression();
             mapperConfiguration.AddMaps(typeof(AuthProfile).Assembly);

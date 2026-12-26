@@ -11,6 +11,8 @@ namespace CreditFlow.DataAccess.Configurations.EntityConfigurations
             builder.ToTable("PortfolioAccountActions", "collections");
             builder.HasKey(x => x.Id);
             builder.Property(x => x.PhoneUsed).HasMaxLength(40);
+            builder.Property(x => x.RecordingUrl).HasMaxLength(500);
+            builder.Property(x => x.ExternalCallId).HasMaxLength(120);
             builder.Property(x => x.Notes).IsRequired().HasMaxLength(1000);
             builder.Property(x => x.PromisedAmount).HasPrecision(18, 2);
             builder.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);

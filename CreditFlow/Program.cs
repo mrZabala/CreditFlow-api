@@ -71,6 +71,7 @@ try
                 ?? builder.Configuration.GetConnectionString("CreditFlow")
                 ?? throw new InvalidOperationException("Debe configurarse ConnectionStrings:DefaultConnection."));
     builder.Services.AddHostedService<OverdueInstallmentWorker>();
+    builder.Services.AddHostedService<BrokenPromiseWorker>();
 
     // 4. Autenticación JWT
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -105,22 +106,25 @@ try
 
     builder.Services.AddAuthorization(options =>
     {
+        // Backoffice SaaS (SuperAdmin): SOLO gestión de Empresas (Tenants) y Usuarios
         options.AddPolicy(SecurityPolicies.SuperAdminOnly, policy => policy.RequireRole(AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.TenantAdminOnly, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
         options.AddPolicy(SecurityPolicies.CanManageUsers, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.CanManageTeams, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.CanManagePortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.CanViewAllPortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.CanWorkAssignedPortfolio, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector, AppRoles.SuperAdmin));
+
+        // Operación CreditFlow (exclusivo para roles de empresa; SuperAdmin no opera carteras ni cobranza)
+        options.AddPolicy(SecurityPolicies.TenantAdminOnly, policy => policy.RequireRole(AppRoles.TenantAdmin));
+        options.AddPolicy(SecurityPolicies.CanManageTeams, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
+        options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
+        options.AddPolicy(SecurityPolicies.CanManagePortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
+        options.AddPolicy(SecurityPolicies.CanViewAllPortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
+        options.AddPolicy(SecurityPolicies.CanWorkAssignedPortfolio, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
         options.AddPolicy(SecurityPolicies.CanManageCredits, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
         options.AddPolicy(SecurityPolicies.CanRegisterPayments, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Collector));
         options.AddPolicy(SecurityPolicies.CanManageCollections, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
         options.AddPolicy(SecurityPolicies.CanViewReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Collector));
-        options.AddPolicy(SecurityPolicies.CanApproveOperations, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanApproveOperations, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
         options.AddPolicy(SecurityPolicies.CanManageCardSales, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
-        options.AddPolicy(SecurityPolicies.CanExportReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.CanManageWfm, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanExportReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
+        options.AddPolicy(SecurityPolicies.CanManageWfm, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
     });
 
     // 5. CORS abierto por defecto (*) o restringido mediante Cors:AllowedOrigins (lista separada por comas)

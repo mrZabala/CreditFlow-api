@@ -658,6 +658,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     ResultingStatus = a.ResultingStatus,
                     PhoneUsed = a.PhoneUsed,
                     PhoneStatusAtAction = a.PhoneStatusAtAction,
+                    CallDurationSeconds = a.CallDurationSeconds,
+                    RecordingUrl = a.RecordingUrl,
                     DispositionCategoryId = a.DispositionCategoryId,
                     DispositionCategoryName = a.DispositionCategory != null ? a.DispositionCategory.Name : null,
                     DispositionId = a.DispositionId,

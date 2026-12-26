@@ -54,6 +54,9 @@ namespace CreditFlow.DataAccess
         public DbSet<DispositionCategory> DispositionCategories { get; set; }
         public DbSet<Disposition> Dispositions { get; set; }
         public DbSet<ContactTemplate> ContactTemplates { get; set; }
+        public DbSet<QaEvaluation> QaEvaluations { get; set; }
+        public DbSet<CommissionRule> CommissionRules { get; set; }
+        public DbSet<DebtorPortalToken> DebtorPortalTokens { get; set; }
 
         public string CurrentUserName { get; set; } = "system";
         public bool AllowCrossTenantOperations { get; set; }

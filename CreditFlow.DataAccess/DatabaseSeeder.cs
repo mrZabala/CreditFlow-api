@@ -513,6 +513,17 @@ namespace CreditFlow.DataAccess
 
                 await context.SaveChangesAsync(ct);
             }
+
+            // 10. Default Commission Rules
+            if (!await context.CommissionRules.IgnoreQueryFilters().AnyAsync(r => r.TenantId == tenantId, ct))
+            {
+                context.CommissionRules.AddRange(
+                    new CommissionRule { TenantId = tenantId, Name = "Mora Preventiva (0-30 días)", MinDaysPastDue = 0, MaxDaysPastDue = 30, RecoveryCommissionPercentage = 1.5m, CardActivationBonus = 750m, Currency = "DOP", Active = true },
+                    new CommissionRule { TenantId = tenantId, Name = "Mora Media (31-90 días)", MinDaysPastDue = 31, MaxDaysPastDue = 90, RecoveryCommissionPercentage = 3.0m, CardActivationBonus = 750m, Currency = "DOP", Active = true },
+                    new CommissionRule { TenantId = tenantId, Name = "Mora Tardía / Castigada (90+ días)", MinDaysPastDue = 91, MaxDaysPastDue = 9999, RecoveryCommissionPercentage = 5.0m, CardActivationBonus = 750m, Currency = "DOP", Active = true }
+                );
+                await context.SaveChangesAsync(ct);
+            }
         }
 
         private static async Task<User> EnsureUserAsync(

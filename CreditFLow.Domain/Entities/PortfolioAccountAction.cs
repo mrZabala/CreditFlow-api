@@ -15,6 +15,9 @@ namespace CreditFlow.Domain.Entities
         public PortfolioAccountStatus ResultingStatus { get; set; }
         public string? PhoneUsed { get; set; }
         public PhoneStatus? PhoneStatusAtAction { get; set; }
+        public int? CallDurationSeconds { get; set; }
+        public string? RecordingUrl { get; set; }
+        public string? ExternalCallId { get; set; }
         public string Notes { get; set; } = string.Empty;
         public DateTime? PromiseDate { get; set; }
         public decimal? PromisedAmount { get; set; }

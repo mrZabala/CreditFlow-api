@@ -1426,6 +1426,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 ResultingStatus = request.NewStatus,
                 PhoneUsed = request.PhoneUsed?.Trim(),
                 PhoneStatusAtAction = phoneStatus,
+                CallDurationSeconds = request.CallDurationSeconds,
                 DispositionCategoryId = disposition?.CategoryId ?? request.DispositionCategoryId,
                 DispositionId = disposition?.Id ?? request.DispositionId,
                 CallbackScheduledAt = request.CallbackScheduledAt,
