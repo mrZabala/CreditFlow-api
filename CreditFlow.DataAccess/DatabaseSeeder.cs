@@ -120,9 +120,12 @@ namespace CreditFlow.DataAccess
             await context.SaveChangesAsync(cancellationToken);
 
             // Seed multi-tenant demo companies: Empresa A & Empresa B (1 Supervisor + 1 Agente each)
+            var superAdminRole = await context.Roles.IgnoreQueryFilters().SingleAsync(x => x.Name == AppRoles.SuperAdmin, cancellationToken);
             var supervisorRole = await context.Roles.IgnoreQueryFilters().SingleAsync(x => x.Name == AppRoles.Supervisor, cancellationToken);
             var collectorRole = await context.Roles.IgnoreQueryFilters().SingleAsync(x => x.Name == AppRoles.Collector, cancellationToken);
             var demoPassword = string.IsNullOrWhiteSpace(adminPassword) ? "CreditFlow2026!" : adminPassword;
+
+            await EnsureUserAsync(context, tenant.Id, "SuperAdmin CreditFlow", "superadmin", "superadmin@creditflow.local", superAdminRole.Id, Common.Enums.AgentSpecialty.Collection, demoPassword, cancellationToken);
 
             // Seed realistic BPO operation in main tenant (2 Supervisors, 4 Agents, Banks, Cards, Dispositions, Templates, Portfolio & Leads)
             await SeedMainTenantBpoOperationAsync(context, tenant.Id, supervisorRole.Id, collectorRole.Id, demoPassword, cancellationToken);
