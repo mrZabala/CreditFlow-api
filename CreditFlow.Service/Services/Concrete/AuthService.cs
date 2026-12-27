@@ -35,8 +35,12 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
         public async Task<IReadOnlyList<RoleResponseDto>> GetRolesAsync(CancellationToken cancellationToken = default)
         {
+            var allowed = new[] { AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector };
             var roles = await _roles.GetAllAsync(cancellationToken);
-            return roles.Select(role => new RoleResponseDto { Id = role.Id, Name = role.Name, Description = role.Description }).ToList();
+            return roles
+                .Where(r => r.Active && allowed.Contains(r.Name))
+                .Select(role => new RoleResponseDto { Id = role.Id, Name = role.Name, Description = role.Description })
+                .ToList();
         }
 
         public async Task<AuthResponseDto> RegisterAsync(RegisterUserDto request, CancellationToken cancellationToken = default)

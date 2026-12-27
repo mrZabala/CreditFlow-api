@@ -124,22 +124,22 @@ try
         options.AddPolicy(SecurityPolicies.SuperAdminOnly, policy => policy.RequireRole(AppRoles.SuperAdmin));
         options.AddPolicy(SecurityPolicies.CanManageUsers, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
 
-        // Operación CreditFlow (exclusivo para roles de empresa; SuperAdmin no opera carteras ni cobranza)
+        // Operación CreditFlow (exclusivo para los 3 roles operativos: Administrador, Supervisor y Agente)
         options.AddPolicy(SecurityPolicies.TenantAdminOnly, policy => policy.RequireRole(AppRoles.TenantAdmin));
         options.AddPolicy(SecurityPolicies.CanManageTeams, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
-        options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Auditor));
+        options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
         options.AddPolicy(SecurityPolicies.CanManagePortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
-        options.AddPolicy(SecurityPolicies.CanViewAllPortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Auditor));
+        options.AddPolicy(SecurityPolicies.CanViewAllPortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
         options.AddPolicy(SecurityPolicies.CanWorkAssignedPortfolio, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
-        options.AddPolicy(SecurityPolicies.CanManageCredits, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
-        options.AddPolicy(SecurityPolicies.CanRegisterPayments, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Collector));
+        options.AddPolicy(SecurityPolicies.CanManageCredits, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
+        options.AddPolicy(SecurityPolicies.CanRegisterPayments, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
         options.AddPolicy(SecurityPolicies.CanManageCollections, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
-        options.AddPolicy(SecurityPolicies.CanViewReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Collector, AppRoles.Auditor));
+        options.AddPolicy(SecurityPolicies.CanViewReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
         options.AddPolicy(SecurityPolicies.CanApproveOperations, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
         options.AddPolicy(SecurityPolicies.CanManageCardSales, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
-        options.AddPolicy(SecurityPolicies.CanExportReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Auditor));
+        options.AddPolicy(SecurityPolicies.CanExportReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
         options.AddPolicy(SecurityPolicies.CanManageWfm, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
-        options.AddPolicy(SecurityPolicies.CanViewAuditLogs, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Auditor));
+        options.AddPolicy(SecurityPolicies.CanViewAuditLogs, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
     });
 
     // 5. Rate Limiting para Auth y endpoints públicos
@@ -267,20 +267,23 @@ IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
     );
 ");
 
-        // Garantizar rol Auditor y cuentas de prueba por rol en el tenant principal (idempotente)
+        // Garantizar solo los 3 roles operativos (TenantAdmin, Supervisor, Collector) y cuentas demo por rol
         dbCtx.AllowCrossTenantOperations = true;
         var mainTenant = await dbCtx.Tenants.IgnoreQueryFilters().OrderBy(t => t.Id).FirstOrDefaultAsync();
         if (mainTenant != null)
         {
-            if (!await dbCtx.Roles.IgnoreQueryFilters().AnyAsync(r => r.Name == AppRoles.Auditor))
-            {
-                dbCtx.Roles.Add(new Role { Name = AppRoles.Auditor, Description = "Auditor general de solo lectura", Active = true });
+            var deprecatedRoles = await dbCtx.Roles.IgnoreQueryFilters()
+                .Where(r => r.Name == AppRoles.Analyst || r.Name == AppRoles.Auditor)
+                .ToListAsync();
+            foreach (var dr in deprecatedRoles) dr.Active = false;
+            var oldAuditorUser = await dbCtx.Users.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(u => u.Username == "auditor.demo");
+            if (oldAuditorUser != null) oldAuditorUser.Active = false;
+            if (deprecatedRoles.Count > 0 || oldAuditorUser != null)
                 await dbCtx.SaveChangesAsync();
-            }
 
             var supRole = await dbCtx.Roles.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Name == AppRoles.Supervisor);
             var colRole = await dbCtx.Roles.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Name == AppRoles.Collector);
-            var audRole = await dbCtx.Roles.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Name == AppRoles.Auditor);
 
             async Task EnsureDemoRoleUserAsync(string username, string fullName, string email, int? roleId, string password)
             {
@@ -305,7 +308,6 @@ IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
 
             await EnsureDemoRoleUserAsync("supervisor.demo", "Supervisor Operaciones", "supervisor.demo@creditflow.local", supRole?.Id, "CreditFlow2026!");
             await EnsureDemoRoleUserAsync("agente.demo", "Agente Cobranza Demo", "agente.demo@creditflow.local", colRole?.Id, "CreditFlow2026!");
-            await EnsureDemoRoleUserAsync("auditor.demo", "Auditor General Demo", "auditor.demo@creditflow.local", audRole?.Id, "CreditFlow2026!");
 
             // Asegurar que agente.demo tenga al menos 5 casos asignados si existen cuentas en el tenant
             var demoAgent = await dbCtx.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Username == "agente.demo");
