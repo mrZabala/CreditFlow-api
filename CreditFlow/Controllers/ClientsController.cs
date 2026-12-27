@@ -51,7 +51,7 @@ namespace CreditFlow.Controllers
         [HttpGet("{id:int}/unified"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public async Task<IActionResult> GetUnifiedByDocument(int id, CancellationToken cancellationToken)
         {
-            var tenantClaim = User.FindFirst("TenantId")?.Value;
+            var tenantClaim = User.FindFirst("tenant_id")?.Value ?? User.FindFirst("TenantId")?.Value;
             if (!int.TryParse(tenantClaim, out var tenantId) || tenantId <= 0)
                 return Forbid();
 

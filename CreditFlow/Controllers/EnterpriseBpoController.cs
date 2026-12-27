@@ -106,7 +106,7 @@ namespace CreditFlow.Controllers
         [HttpPost("api/enterprise/commissions/settlements"), Authorize(Policy = SecurityPolicies.AdminOnly)]
         public async Task<IActionResult> CloseCommissionPeriod([FromBody] CloseCommissionPeriodRequest req, CancellationToken ct = default)
         {
-            var tenantClaim = User.FindFirst("TenantId")?.Value;
+            var tenantClaim = User.FindFirst("tenant_id")?.Value ?? User.FindFirst("TenantId")?.Value;
             var userClaim = User.FindFirst("UserId")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (!int.TryParse(tenantClaim, out var tenantId) || !int.TryParse(userClaim, out var userId))
                 return Forbid();

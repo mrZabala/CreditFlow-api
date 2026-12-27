@@ -153,7 +153,7 @@ namespace CreditFlow.Controllers
 
         private bool TryGetTenantId(out int tenantId)
         {
-            var raw = User.FindFirst("TenantId")?.Value;
+            var raw = User.FindFirst("tenant_id")?.Value ?? User.FindFirst("TenantId")?.Value;
             return int.TryParse(raw, out tenantId) && tenantId > 0;
         }
 
