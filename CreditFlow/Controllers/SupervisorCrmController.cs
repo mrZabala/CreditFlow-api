@@ -363,9 +363,10 @@ namespace CreditFlow.Controllers
 
             var collectors = await _context.Users.AsNoTracking()
                 .Include(u => u.Role)
-                .Where(u => u.TenantId == tenantId && u.Active && !u.IsDeleted && u.Role.Name == AppRoles.Collector)
+                .Where(u => u.TenantId == tenantId && u.Active && !u.IsDeleted &&
+                    (u.Role.Name == AppRoles.Collector || u.Role.Name == AppRoles.Supervisor || u.Role.Name == AppRoles.TenantAdmin))
                 .OrderBy(u => u.FullName)
-                .Select(u => new { u.Id, u.FullName, u.Username })
+                .Select(u => new { u.Id, u.FullName, u.Username, role = u.Role.Name })
                 .ToListAsync(cancellationToken);
 
             return Ok(new
@@ -390,8 +391,50 @@ namespace CreditFlow.Controllers
         }
 
         // =========================================================================
-        // 4. BULK ACTIONS & DPD-BUCKET ASSIGNMENT
+        // 4. SELF-ASSIGN (SUPERVISOR TAKES ANY CASE), BULK ACTIONS & DPD-BUCKET ASSIGNMENT
         // =========================================================================
+        [HttpPost("portfolios/accounts/{accountId:int}/take")]
+        [Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
+        public async Task<IActionResult> TakeAccount(int accountId, [FromQuery] string? reason = null, CancellationToken cancellationToken = default)
+        {
+            var tenantId = RequireTenantId();
+            var userId = _currentUser.UserId ?? throw new CreditFlow.Common.Exceptions.BusinessException("AUTH_REQUIRED", "Usuario requerido.", System.Net.HttpStatusCode.Unauthorized);
+
+            var account = await _context.PortfolioAccounts
+                .Include(a => a.AssignedCollector)
+                .FirstOrDefaultAsync(a => a.Id == accountId && a.TenantId == tenantId && !a.IsDeleted, cancellationToken);
+            if (account == null) return NotFound(new { message = "Cuenta no encontrada en este tenant." });
+
+            var me = await _context.Users.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == userId && u.TenantId == tenantId && u.Active && !u.IsDeleted, cancellationToken);
+            if (me == null) return Forbid();
+
+            var prevCollectorId = account.AssignedCollectorId;
+            var prevCollectorName = account.AssignedCollector?.FullName ?? "Sin asignar";
+
+            account.AssignedCollectorId = me.Id;
+            account.AssignedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync(cancellationToken);
+
+            await _auditService.LogAsync(
+                "Asignacion",
+                "SupervisorTakeCase",
+                "PortfolioAccount",
+                account.Id.ToString(),
+                $"Supervisor {me.FullName} se autoasignó el caso #{account.Id} ({account.ExternalAccountNumber}). Anterior: {prevCollectorName}. Motivo: {reason ?? "Gestión directa de supervisión"}",
+                oldValues: new { collectorId = prevCollectorId, collectorName = prevCollectorName },
+                newValues: new { collectorId = me.Id, collectorName = me.FullName, reason },
+                cancellationToken: cancellationToken);
+
+            return Ok(new
+            {
+                account.Id,
+                account.ExternalAccountNumber,
+                assignedCollectorId = me.Id,
+                assignedCollectorName = me.FullName
+            });
+        }
+
         public record BulkAccountActionRequest(
             List<int> AccountIds,
             string ActionType,
