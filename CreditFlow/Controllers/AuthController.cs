@@ -21,10 +21,12 @@ namespace CreditFlow.Controllers
     {
         private readonly IAuthService _authService;
         private readonly CreditFlowDbContext _context;
-        public AuthController(IAuthService authService, CreditFlowDbContext context)
+        private readonly IAuditService _audit;
+        public AuthController(IAuthService authService, CreditFlowDbContext context, IAuditService audit)
         {
             _authService = authService;
             _context = context;
+            _audit = audit;
         }
 
         [HttpGet("roles")]
@@ -40,8 +42,18 @@ namespace CreditFlow.Controllers
         [HttpPost("login")]
         [AllowAnonymous]
         [EnableRateLimiting("AuthPolicy")]
-        public Task<AuthResponseDto> Login(LoginRequestDto request, CancellationToken cancellationToken) 
-            => _authService.LoginAsync(request, cancellationToken);
+        public async Task<AuthResponseDto> Login(LoginRequestDto request, CancellationToken cancellationToken)
+        {
+            var res = await _authService.LoginAsync(request, cancellationToken);
+            await _audit.LogAsync("Seguridad", "LoginSuccess", "User", res.User.Id.ToString(),
+                $"Inicio de sesión exitoso de {res.User.Username} ({res.User.Role}).",
+                overrideTenantId: res.User.TenantId,
+                overrideUserId: res.User.Id,
+                overrideUserName: res.User.Username,
+                overrideUserRole: res.User.Role,
+                cancellationToken: cancellationToken);
+            return res;
+        }
 
         [HttpPost("refresh")]
         [AllowAnonymous]
@@ -61,8 +73,15 @@ namespace CreditFlow.Controllers
 
         [HttpPut("users/{id:int}/role")]
         [Authorize(Policy = SecurityPolicies.AdminOnly)]
-        public Task<UserResponseDto> UpdateRole(int id, UpdateUserRoleDto request, CancellationToken cancellationToken)
-            => _authService.UpdateUserRoleAsync(id, request.RoleId, cancellationToken);
+        public async Task<UserResponseDto> UpdateRole(int id, UpdateUserRoleDto request, CancellationToken cancellationToken)
+        {
+            var res = await _authService.UpdateUserRoleAsync(id, request.RoleId, cancellationToken);
+            await _audit.LogAsync("Seguridad", "UpdateUserRole", "User", id.ToString(),
+                $"Actualizó el rol del usuario {res.Username} a {res.Role}.",
+                newValues: new { userId = id, request.RoleId, res.Role },
+                cancellationToken: cancellationToken);
+            return res;
+        }
 
         [HttpGet("me")]
         [Authorize]

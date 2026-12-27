@@ -8,6 +8,7 @@ namespace CreditFlow.Common.Constants
         public const string Supervisor = "Supervisor";
         public const string Analyst = "Analyst";
         public const string Collector = "Collector";
+        public const string Auditor = "Auditor";
     }
 
     public static class SecurityPolicies
@@ -29,5 +30,6 @@ namespace CreditFlow.Common.Constants
         public const string CanManageCardSales = "CanManageCardSales";
         public const string CanExportReports = "CanExportReports";
         public const string CanManageWfm = "CanManageWfm";
+        public const string CanViewAuditLogs = "CanViewAuditLogs";
     }
 }

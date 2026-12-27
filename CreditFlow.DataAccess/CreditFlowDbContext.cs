@@ -61,6 +61,7 @@ namespace CreditFlow.DataAccess
         public DbSet<CommissionSettlement> CommissionSettlements { get; set; }
         public DbSet<LegalCase> LegalCases { get; set; }
         public DbSet<ReassignmentRule> ReassignmentRules { get; set; }
+        public DbSet<CrmAuditLog> CrmAuditLogs { get; set; }
 
         public string CurrentUserName { get; set; } = "system";
         public bool AllowCrossTenantOperations { get; set; }
@@ -79,6 +80,23 @@ namespace CreditFlow.DataAccess
                 e.Property(x => x.TokenHash).HasMaxLength(128).IsRequired();
                 e.HasIndex(x => x.TokenHash);
                 e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CrmAuditLog>(e =>
+            {
+                e.ToTable("CrmAuditLogs", "audit");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.UserName).HasMaxLength(150);
+                e.Property(x => x.UserRole).HasMaxLength(60);
+                e.Property(x => x.Module).HasMaxLength(60);
+                e.Property(x => x.Action).HasMaxLength(80);
+                e.Property(x => x.EntityType).HasMaxLength(80);
+                e.Property(x => x.EntityId).HasMaxLength(80);
+                e.Property(x => x.Summary).HasMaxLength(500);
+                e.Property(x => x.IpAddress).HasMaxLength(64);
+                e.Property(x => x.UserAgent).HasMaxLength(300);
+                e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
+                e.HasIndex(x => new { x.TenantId, x.EntityType, x.EntityId });
             });
 
             modelBuilder.Entity<CommissionSettlement>(e =>

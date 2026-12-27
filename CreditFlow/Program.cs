@@ -1,4 +1,8 @@
 using CreditFlow.BussinesLogic.Configurations.DependencyInjection;
+using CreditFlow.BussinesLogic.Services.Abstract;
+using CreditFlow.BussinesLogic.Services.Concrete;
+using CreditFlow.Common.Helpers;
+using CreditFlow.Domain.Entities.Auth;
 using CreditFlow.DataAccess;
 using CreditFlow.Filters;
 using CreditFlow.Common.Constants;
@@ -68,6 +72,7 @@ try
 
     // 3. Inyección de Dependencias (Repositorios, Servicios, AutoMapper, DbContext)
     builder.Services.RegisterDependencies(builder.Configuration);
+    builder.Services.AddScoped<IAuditService, AuditService>();
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddHealthChecks()
         .AddSqlServer(
@@ -122,18 +127,19 @@ try
         // Operación CreditFlow (exclusivo para roles de empresa; SuperAdmin no opera carteras ni cobranza)
         options.AddPolicy(SecurityPolicies.TenantAdminOnly, policy => policy.RequireRole(AppRoles.TenantAdmin));
         options.AddPolicy(SecurityPolicies.CanManageTeams, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
-        options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
+        options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Auditor));
         options.AddPolicy(SecurityPolicies.CanManagePortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
-        options.AddPolicy(SecurityPolicies.CanViewAllPortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
+        options.AddPolicy(SecurityPolicies.CanViewAllPortfolios, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Auditor));
         options.AddPolicy(SecurityPolicies.CanWorkAssignedPortfolio, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
         options.AddPolicy(SecurityPolicies.CanManageCredits, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
         options.AddPolicy(SecurityPolicies.CanRegisterPayments, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Collector));
         options.AddPolicy(SecurityPolicies.CanManageCollections, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
-        options.AddPolicy(SecurityPolicies.CanViewReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Collector));
+        options.AddPolicy(SecurityPolicies.CanViewReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Collector, AppRoles.Auditor));
         options.AddPolicy(SecurityPolicies.CanApproveOperations, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
         options.AddPolicy(SecurityPolicies.CanManageCardSales, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector));
-        options.AddPolicy(SecurityPolicies.CanExportReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst));
+        options.AddPolicy(SecurityPolicies.CanExportReports, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Analyst, AppRoles.Auditor));
         options.AddPolicy(SecurityPolicies.CanManageWfm, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
+        options.AddPolicy(SecurityPolicies.CanViewAuditLogs, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Auditor));
     });
 
     // 5. Rate Limiting para Auth y endpoints públicos
@@ -234,7 +240,96 @@ IF OBJECT_ID('bpo.LegalCases', 'U') IS NULL
     CREATE TABLE [bpo].[LegalCases] ([Id] INT IDENTITY(1,1) PRIMARY KEY, [TenantId] INT NOT NULL, [PortfolioAccountId] INT NOT NULL, [ClientId] INT NOT NULL, [CaseNumber] NVARCHAR(80) NOT NULL, [AssignedLawyer] NVARCHAR(150) NOT NULL, [CourtName] NVARCHAR(200) NULL, [Stage] NVARCHAR(40) NOT NULL DEFAULT 'Notice', [ClaimedAmount] DECIMAL(18,2) NOT NULL DEFAULT 0, [LegalFees] DECIMAL(18,2) NOT NULL DEFAULT 0, [OpenedAt] DATETIME2 NOT NULL DEFAULT GETUTCDATE(), [NextHearingAt] DATETIME2 NULL, [Notes] NVARCHAR(MAX) NULL, [CreationDate] DATETIME2 NOT NULL DEFAULT GETUTCDATE(), [ModificationDate] DATETIME2 NULL, [Active] BIT NOT NULL DEFAULT 1, [IsDeleted] BIT NOT NULL DEFAULT 0, [CreateBy] NVARCHAR(100) NULL, [ModifiedBy] NVARCHAR(100) NULL);
 IF OBJECT_ID('bpo.ReassignmentRules', 'U') IS NULL
     CREATE TABLE [bpo].[ReassignmentRules] ([Id] INT IDENTITY(1,1) PRIMARY KEY, [TenantId] INT NOT NULL, [Name] NVARCHAR(150) NOT NULL, [StaleDaysThreshold] INT NOT NULL DEFAULT 7, [BrokenPromisesThreshold] INT NOT NULL DEFAULT 2, [ActionType] NVARCHAR(40) NOT NULL DEFAULT 'ReassignCollector', [IsEnabled] BIT NOT NULL DEFAULT 1, [Notes] NVARCHAR(500) NULL, [CreationDate] DATETIME2 NOT NULL DEFAULT GETUTCDATE(), [ModificationDate] DATETIME2 NULL, [Active] BIT NOT NULL DEFAULT 1, [IsDeleted] BIT NOT NULL DEFAULT 0, [CreateBy] NVARCHAR(100) NULL, [ModifiedBy] NVARCHAR(100) NULL);
+IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = 'audit') EXEC('CREATE SCHEMA [audit]');
+IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
+    CREATE TABLE [audit].[CrmAuditLogs] (
+        [Id] INT IDENTITY(1,1) PRIMARY KEY,
+        [TenantId] INT NOT NULL,
+        [UserId] INT NULL,
+        [UserName] NVARCHAR(150) NOT NULL DEFAULT '',
+        [UserRole] NVARCHAR(60) NOT NULL DEFAULT '',
+        [Module] NVARCHAR(60) NOT NULL DEFAULT '',
+        [Action] NVARCHAR(80) NOT NULL DEFAULT '',
+        [EntityType] NVARCHAR(80) NOT NULL DEFAULT '',
+        [EntityId] NVARCHAR(80) NOT NULL DEFAULT '',
+        [Summary] NVARCHAR(500) NOT NULL DEFAULT '',
+        [OldValuesJson] NVARCHAR(MAX) NULL,
+        [NewValuesJson] NVARCHAR(MAX) NULL,
+        [IpAddress] NVARCHAR(64) NULL,
+        [UserAgent] NVARCHAR(300) NULL,
+        [CreatedAtUtc] DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
+        [CreationDate] DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
+        [ModificationDate] DATETIME2 NULL,
+        [Active] BIT NOT NULL DEFAULT 1,
+        [IsDeleted] BIT NOT NULL DEFAULT 0,
+        [CreateBy] NVARCHAR(100) NULL,
+        [ModifiedBy] NVARCHAR(100) NULL
+    );
 ");
+
+        // Garantizar rol Auditor y cuentas de prueba por rol en el tenant principal (idempotente)
+        dbCtx.AllowCrossTenantOperations = true;
+        var mainTenant = await dbCtx.Tenants.IgnoreQueryFilters().OrderBy(t => t.Id).FirstOrDefaultAsync();
+        if (mainTenant != null)
+        {
+            if (!await dbCtx.Roles.IgnoreQueryFilters().AnyAsync(r => r.Name == AppRoles.Auditor))
+            {
+                dbCtx.Roles.Add(new Role { Name = AppRoles.Auditor, Description = "Auditor general de solo lectura", Active = true });
+                await dbCtx.SaveChangesAsync();
+            }
+
+            var supRole = await dbCtx.Roles.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Name == AppRoles.Supervisor);
+            var colRole = await dbCtx.Roles.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Name == AppRoles.Collector);
+            var audRole = await dbCtx.Roles.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Name == AppRoles.Auditor);
+
+            async Task EnsureDemoRoleUserAsync(string username, string fullName, string email, int? roleId, string password)
+            {
+                if (!roleId.HasValue) return;
+                var existing = await dbCtx.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Username == username);
+                if (existing == null)
+                {
+                    dbCtx.Users.Add(new User
+                    {
+                        TenantId = mainTenant.Id,
+                        Username = username,
+                        FullName = fullName,
+                        Email = email,
+                        PasswordHash = PasswordHasher.Hash(password),
+                        RoleId = roleId.Value,
+                        AgentSpecialty = CreditFlow.Common.Enums.AgentSpecialty.Collection,
+                        Active = true
+                    });
+                    await dbCtx.SaveChangesAsync();
+                }
+            }
+
+            await EnsureDemoRoleUserAsync("supervisor.demo", "Supervisor Operaciones", "supervisor.demo@creditflow.local", supRole?.Id, "CreditFlow2026!");
+            await EnsureDemoRoleUserAsync("agente.demo", "Agente Cobranza Demo", "agente.demo@creditflow.local", colRole?.Id, "CreditFlow2026!");
+            await EnsureDemoRoleUserAsync("auditor.demo", "Auditor General Demo", "auditor.demo@creditflow.local", audRole?.Id, "CreditFlow2026!");
+
+            // Asegurar que agente.demo tenga al menos 5 casos asignados si existen cuentas en el tenant
+            var demoAgent = await dbCtx.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Username == "agente.demo");
+            if (demoAgent != null)
+            {
+                var assignedCount = await dbCtx.PortfolioAccounts.IgnoreQueryFilters()
+                    .CountAsync(a => a.TenantId == mainTenant.Id && a.AssignedCollectorId == demoAgent.Id && !a.IsDeleted);
+                if (assignedCount == 0)
+                {
+                    var sampleAccounts = await dbCtx.PortfolioAccounts.IgnoreQueryFilters()
+                        .Where(a => a.TenantId == mainTenant.Id && !a.IsDeleted)
+                        .OrderBy(a => a.AssignedCollectorId.HasValue)
+                        .ThenByDescending(a => a.TotalDebt)
+                        .Take(5)
+                        .ToListAsync();
+                    foreach (var acc in sampleAccounts)
+                    {
+                        acc.AssignedCollectorId = demoAgent.Id;
+                        acc.AssignedAt = DateTime.UtcNow;
+                    }
+                    if (sampleAccounts.Count > 0) await dbCtx.SaveChangesAsync();
+                }
+            }
+        }
     }
     catch (Exception ex)
     {
