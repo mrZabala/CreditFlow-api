@@ -1,4 +1,4 @@
-﻿using CreditFlow.DataAccess.Repositories.Abstract;
+using CreditFlow.DataAccess.Repositories.Abstract;
 using CreditFlow.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using System.Linq;
@@ -22,7 +22,6 @@ namespace CreditFlow.DataAccess.Repositories.Concrete
                 .AsNoTracking()
                 .Where(p => !p.IsDeleted && p.Name.ToUpper() == normalizedName.ToUpper());
 
-            // Si estamos editando (Update), excluimos el propio registro para no chocar consigo mismo
             if (excludeId.HasValue)
             {
                 query = query.Where(p => p.Id != excludeId.Value);

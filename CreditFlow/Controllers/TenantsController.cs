@@ -20,7 +20,7 @@ namespace CreditFlow.Controllers
         [EnableRateLimiting("PublicPolicy")]
         public Task<TenantResponseDto> Onboard(OnboardTenantDto request, CancellationToken cancellationToken)
         {
-            // En auto-registro público restringir plan y límite de usuarios para evitar abuso
+
             request.SubscriptionPlan = "Basic";
             request.MaxUsers = Math.Clamp(request.MaxUsers <= 0 ? 5 : request.MaxUsers, 1, 5);
             return _tenantService.OnboardAsync(request, cancellationToken);

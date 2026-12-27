@@ -7,7 +7,7 @@ namespace CreditFlow.Domain.Entities
         public string Name { get; set; } = string.Empty;
         public int StaleDaysThreshold { get; set; } = 7;
         public int BrokenPromisesThreshold { get; set; } = 2;
-        public string ActionType { get; set; } = "ReassignCollector"; // ReassignCollector, EscalateSupervisor, EscalateLegal
+        public string ActionType { get; set; } = "ReassignCollector";
         public bool IsEnabled { get; set; } = true;
         public string? Notes { get; set; }
     }

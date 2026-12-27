@@ -15,7 +15,7 @@ namespace CreditFlow.Domain.Entities
         public int LunchDurationMinutes { get; set; } = 60;
         public TimeSpan EndTime { get; set; } = new(17, 0, 0);
         public int GracePeriodMinutes { get; set; } = 10;
-        public int TimeZoneOffsetMinutes { get; set; } = -240; // UTC-4 (RD / AST)
+        public int TimeZoneOffsetMinutes { get; set; } = -240;
     }
 
     public class AttendanceLog : BaseEntity, ITenantEntity

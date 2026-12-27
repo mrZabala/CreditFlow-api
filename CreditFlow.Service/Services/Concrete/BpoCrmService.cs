@@ -59,7 +59,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 throw new BusinessException("AUTH_FORBIDDEN", "No tienes permiso para acceder a este cliente porque no está asignado a tu usuario.", HttpStatusCode.Forbidden);
         }
 
-        // ==================== BANKS ====================
         public async Task<IReadOnlyList<BankDto>> GetBanksAsync(CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -130,7 +129,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             await _context.SaveChangesAsync(ct);
         }
 
-        // ==================== CARD CATALOG ====================
         public async Task<IReadOnlyList<CardCatalogDto>> GetCardCatalogAsync(int? bankId = null, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -210,7 +208,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             await _context.SaveChangesAsync(ct);
         }
 
-        // ==================== DISPOSITIONS TREE ====================
         public async Task<IReadOnlyList<DispositionCategoryDto>> GetDispositionTreeAsync(DispositionScope? scope = null, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -281,7 +278,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             await _context.SaveChangesAsync(ct);
         }
 
-        // ==================== CONTACT TEMPLATES ====================
         public async Task<IReadOnlyList<ContactTemplateDto>> GetContactTemplatesAsync(ContactTemplateChannel? channel = null, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -342,7 +338,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             await _context.SaveChangesAsync(ct);
         }
 
-        // ==================== CLIENT 360°, PHONES & INTERACTIONS DATAGRID ====================
         public async Task<PagedResponseDto<Client360ListItemDto>> GetClients360PagedAsync(int pageNumber, int pageSize, string? search, bool? onlyPreapproved, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -507,7 +502,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var tenantId = RequireTenant();
             await EnsureClientAccessAsync(tenantId, clientId, ct);
 
-            // Order by effectiveness & priority: ActiveValidated first, then NoAnswer, then WrongNumber, then OutOfServiceBlocked
             return await _context.ClientPhones.AsNoTracking()
                 .Where(p => p.TenantId == tenantId && p.ClientId == clientId && !p.IsDeleted)
                 .OrderBy(p => p.Status)
@@ -614,7 +608,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var tenantId = RequireTenant();
             await EnsureClientAccessAsync(tenantId, clientId, ct);
 
-            // Once EnsureClientAccessAsync confirms the agent owns the client, show full debtor history across prior agents/campaigns
             var q = _context.PortfolioAccountActions.AsNoTracking()
                 .Include(a => a.PortfolioAccount).ThenInclude(acc => acc.Bank)
                 .Include(a => a.DispositionCategory)
@@ -712,7 +705,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return await GetCardLeadDtoAsync(lead.Id, ct);
         }
 
-        // ==================== CARD SALES PIPELINE ====================
         public async Task<IReadOnlyList<CardLeadDto>> GetCardLeadsAsync(CardLeadStage? stage = null, int? bankId = null, int? assignedAgentId = null, string? search = null, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -847,7 +839,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return await GetCardLeadDtoAsync(lead.Id, ct);
         }
 
-        // ==================== MI DÍA / WORK QUEUE ====================
         public async Task<MyDayQueueDto> GetMyDayQueueAsync(CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -922,7 +913,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             };
         }
 
-        // ==================== WFM LIVE STATUS ====================
         public async Task<LiveAgentStatusItemDto> UpdateMyLiveStatusAsync(AgentLiveStatus status, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -968,7 +958,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 }).ToListAsync(ct);
         }
 
-        // ==================== BPO KPI REPORT ====================
         public async Task<BpoKpiReportDto> GetBpoKpiReportAsync(DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -1057,7 +1046,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             };
         }
 
-        // ==================== HELPERS ====================
         private async Task<CardLeadDto> GetCardLeadDtoAsync(int leadId, CancellationToken ct)
         {
             var lead = await _context.CardLeads.AsNoTracking()

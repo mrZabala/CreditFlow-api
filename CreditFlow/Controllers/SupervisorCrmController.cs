@@ -45,9 +45,6 @@ namespace CreditFlow.Controllers
                 ? _currentUser.TenantId.Value
                 : throw new CreditFlow.Common.Exceptions.BusinessException("TENANT_REQUIRED", "Contexto de empresa (Tenant) obligatorio.", System.Net.HttpStatusCode.Forbidden);
 
-        // =========================================================================
-        // 1. DRY-RUN VALIDATION & RECONCILIATION COUNT BEFORE IMPORTING DATA
-        // =========================================================================
         [HttpPost("portfolios/validate-upload")]
         [Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
         public async Task<IActionResult> ValidateUpload(IFormFile file, CancellationToken cancellationToken = default)
@@ -92,7 +89,7 @@ namespace CreditFlow.Controllers
             for (int i = 0; i < rows.Count; i++)
             {
                 var row = rows[i];
-                var rowNum = i + 2; // Header is row 1
+                var rowNum = i + 2;
                 var doc = Pick(row, "documentnumber", "cedula", "documento", "rnc", "identificacion", "dni");
                 var name = Pick(row, "debtorname", "nombre", "cliente", "titular", "fullname", "deudor");
                 var account = Pick(row, "externalaccountnumber", "cuenta", "account", "prestamo", "loan", "contrato", "numerocuenta");
@@ -188,9 +185,6 @@ namespace CreditFlow.Controllers
             });
         }
 
-        // =========================================================================
-        // 2. BATCH VALIDATION & RECONCILIATION REPORT (ACTA DE CARGA)
-        // =========================================================================
         [HttpGet("portfolios/{batchId:int}/validation-report")]
         [Authorize(Policy = SecurityPolicies.CanViewAllPortfolios)]
         public async Task<IActionResult> GetBatchValidationReport(int batchId, CancellationToken cancellationToken = default)
@@ -250,9 +244,6 @@ namespace CreditFlow.Controllers
             });
         }
 
-        // =========================================================================
-        // 3. SUPERVISOR PORTFOLIO MANAGEMENT CONSOLE (FILTERS + LIVE KPIs)
-        // =========================================================================
         [HttpGet("portfolios/accounts")]
         [Authorize(Policy = SecurityPolicies.CanViewAllPortfolios)]
         public async Task<IActionResult> SearchPortfolioAccounts(
@@ -390,9 +381,6 @@ namespace CreditFlow.Controllers
             });
         }
 
-        // =========================================================================
-        // 4. SELF-ASSIGN (SUPERVISOR TAKES ANY CASE), BULK ACTIONS & DPD-BUCKET ASSIGNMENT
-        // =========================================================================
         [HttpPost("portfolios/accounts/{accountId:int}/take")]
         [Authorize(Policy = SecurityPolicies.CanManagePortfolios)]
         public async Task<IActionResult> TakeAccount(int accountId, [FromQuery] string? reason = null, CancellationToken cancellationToken = default)

@@ -79,7 +79,7 @@ namespace CreditFlow.BussinesLogic.Workers
                     {
                         if (string.IsNullOrWhiteSpace(smtpHost) || string.IsNullOrWhiteSpace(smtpFrom))
                         {
-                            // Sin SMTP configurado: dejar en Queued sin marcar error fatal
+
                             continue;
                         }
 

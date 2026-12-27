@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using CreditFlow.BussinesLogic.Dtos.Clients;
 using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.Common.Exceptions;
@@ -13,7 +13,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 {
     public class ClientService : IClientService
     {
-        private readonly IClienteRepository _clientRepository; // Si tu interfaz se llama IClientRepository, ajusta aquí
+        private readonly IClienteRepository _clientRepository;
         private readonly IMapper _mapper;
         private readonly ILogger<ClientService> _logger;
 
@@ -35,15 +35,12 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var normalizedEmail = request.Email.Trim().ToLowerInvariant();
             var normalizedName = TextNormalizer.NormalizeName(request.FullName);
 
-            // 1. Validar documento único
             if (await _clientRepository.ExistsByDocumentNumberAsync(normalizedDocumentNumber, null, cancellationToken))
                 throw new BusinessException("CLIENT_001", "Ya existe un cliente con el mismo número de documento.", HttpStatusCode.Conflict);
 
-            // 2. Validar correo único
             if (await _clientRepository.ExistsByEmailAsync(normalizedEmail, null, cancellationToken))
                 throw new BusinessException("CLIENT_003", "Ya existe un cliente registrado con el mismo correo electrónico.", HttpStatusCode.Conflict);
 
-            // 3. Mapear y asignar datos normalizados
             var client = _mapper.Map<Client>(request);
             client.FullName = normalizedName;
             client.DocumentNumber = normalizedDocumentNumber;
@@ -69,7 +66,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var normalizedEmail = request.Email.Trim().ToLowerInvariant();
             var normalizedName = TextNormalizer.NormalizeName(request.FullName);
 
-            // Excluimos el propio ID al verificar duplicados
             if (await _clientRepository.ExistsByDocumentNumberAsync(normalizedDocumentNumber, id, cancellationToken))
                 throw new BusinessException("CLIENT_001", "Ya existe otro cliente con el mismo número de documento.", HttpStatusCode.Conflict);
 

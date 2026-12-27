@@ -11,7 +11,6 @@ namespace CreditFlow.BussinesLogic.Services.Abstract
         Task<MyAttendanceStatusDto> EndBreakAsync(CancellationToken cancellationToken = default);
         Task EnsureCollectorOperationalAsync(CancellationToken cancellationToken = default);
 
-        // Supervisor (TenantAdmin) WFM operations
         Task<IReadOnlyList<AgentScheduleDto>> GetSchedulesAsync(CancellationToken cancellationToken = default);
         Task<AgentScheduleDto> UpsertScheduleAsync(int userId, UpsertAgentScheduleRequestDto request, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<LiveAgentAttendanceDto>> GetLiveMonitorAsync(CancellationToken cancellationToken = default);

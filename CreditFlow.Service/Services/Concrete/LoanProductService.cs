@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using CreditFlow.BussinesLogic.Dtos.LoanProducts;
 using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.Common.Exceptions;
@@ -109,7 +109,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             if (exists)
                 throw new BusinessException("PROD_002", $"Ya existe otro producto financiero llamado '{normalizedName}'.", HttpStatusCode.Conflict);
 
-            // AutoMapper copia los valores nuevos encima de la entidad existente
             _mapper.Map(dto, existing);
             existing.Name = normalizedName;
             existing.ModifiedBy = currentUser;

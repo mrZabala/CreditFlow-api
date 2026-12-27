@@ -31,7 +31,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         private int RequireUser() => _currentUser.UserId ?? throw new BusinessException("AUTH_REQUIRED", "Usuario autenticado requerido.", HttpStatusCode.Unauthorized);
         private bool IsCollector() => string.Equals(_currentUser.Role, AppRoles.Collector, StringComparison.OrdinalIgnoreCase);
 
-        // 1. POWER DIALER ("SIGUIENTE CASO")
         public async Task<PowerDialerNextDto> GetNextPowerDialerCaseAsync(int? currentClientId = null, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -89,12 +88,11 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             };
         }
 
-        // 2. COMPLIANCE BANCARIO (HORARIO LEGAL Y LÍMITE DE CONTACTOS)
         public async Task<ComplianceCheckDto> CheckClientComplianceAsync(int clientId, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
             var today = DateTime.UtcNow.Date;
-            // Zona horaria dinámica por Tenant desde SystemSettings (fallback AST UTC-4)
+
             var tzSetting = await _context.SystemSettings.AsNoTracking()
                 .Where(s => s.TenantId == tenantId && !s.IsDeleted && s.Key == "TimeZone")
                 .Select(s => s.Value)
@@ -150,7 +148,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             };
         }
 
-        // 3. CONCILIACIÓN MASIVA POR ARCHIVO DE PAGOS DEL BANCO (CSV / XLSX)
         public async Task<BatchReconciliationResultDto> ReconcileBankFileAsync(IFormFile file, CancellationToken ct = default)
         {
             if (file == null || file.Length == 0)
@@ -281,7 +278,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             };
         }
 
-        // 4. EXPORTACIÓN DE ARCHIVO DE RETORNO AL BANCO (CSV)
         public async Task<(byte[] Content, string FileName)> ExportBankReturnCsvAsync(int? bankId = null, int? batchId = null, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -324,7 +320,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return (Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), fileName);
         }
 
-        // 5. MÓDULO DE CALIDAD (QA / AUDITORÍA DE GESTIONES)
         public async Task<IReadOnlyList<QaActionCandidateDto>> GetQaCandidatesAsync(int take = 40, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -417,7 +412,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             };
         }
 
-        // 6. MOTOR DE COMISIONES Y BONOS (ESTRICTAMENTE SOBRE PAGOS CONCILIADOS)
         public async Task<IReadOnlyList<CommissionRuleDto>> GetCommissionRulesAsync(CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -528,7 +522,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             }).OrderByDescending(x => x.TotalPayout).ToList();
         }
 
-        // 7. WEBHOOK DE TELEFONÍA (Asterisk / FreePBX / Twilio / Issabel)
         public async Task<bool> ProcessTelephonyWebhookAsync(TelephonyWebhookRequestDto request, CancellationToken ct = default)
         {
             _context.AllowCrossTenantOperations = true;
@@ -556,7 +549,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return true;
         }
 
-        // 8. PORTAL DE AUTOPAGO PARA EL DEUDOR
         public async Task<PortalLinkResponseDto> GenerateDebtorPortalLinkAsync(int accountId, CancellationToken ct = default)
         {
             var tenantId = RequireTenant();
@@ -689,7 +681,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             return receipt;
         }
 
-        // Helpers
         private static string MaskName(string fullName)
         {
             var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);

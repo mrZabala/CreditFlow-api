@@ -41,7 +41,7 @@ namespace CreditFlow.Filters
                     };
                     _logger.LogWarning(exception, "Conflicto de concurrencia en {Method} {Path}", method, path);
                     break;
-                // 1. Errores controlados de reglas de negocio (lanzados con ErrorCatalog o BusinessException)
+
                 case BusinessException businessEx:
                     statusCode = (int)businessEx.StatusCode;
                     errorResponse = new ErrorResponse
@@ -55,7 +55,6 @@ namespace CreditFlow.Filters
                         method, path, businessEx.Code, businessEx.Message);
                     break;
 
-                // 2. Registros no encontrados desde repositorio genérico
                 case KeyNotFoundException notFoundEx:
                     statusCode = StatusCodes.Status404NotFound;
                     errorResponse = new ErrorResponse
@@ -67,7 +66,6 @@ namespace CreditFlow.Filters
                     _logger.LogWarning("Recurso no encontrado en {Method} {Path}: {Message}", method, path, notFoundEx.Message);
                     break;
 
-                // 3. Errores inesperados de infraestructura, SQL Server o código
                 default:
                     statusCode = StatusCodes.Status500InternalServerError;
                     errorResponse = new ErrorResponse
@@ -88,7 +86,6 @@ namespace CreditFlow.Filters
                 StatusCode = statusCode
             };
 
-            // Indica a ASP.NET Core que la excepción ya fue manejada y no debe propagarse
             context.ExceptionHandled = true;
         }
     }

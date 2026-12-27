@@ -40,7 +40,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var preview = BuildPreview(file.FileName, rows);
             var tenant = RequireTenant();
 
-            // Resolve or auto-create Bank for composite upsert key (TenantId, BankId, ExternalAccountNumber)
             Bank? bank = null;
             if (bankId.HasValue)
             {
@@ -139,7 +138,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     continue;
                 }
 
-                // 1. Upsert Client by (TenantId, DocumentNumber)
                 Client? client = null;
                 if (!string.IsNullOrWhiteSpace(doc))
                 {
@@ -209,7 +207,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     }
                 }
 
-                // 2. Upsert PortfolioAccount by (TenantId, BankId, ExternalAccountNumber)
                 var accKey = extAcc.ToUpperInvariant();
                 if (existingAccountsByBank.TryGetValue(accKey, out var existingAcc))
                 {
@@ -308,10 +305,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
             var total = await q.CountAsync(cancellationToken);
 
-            // Collection priority ordering:
-            // 0: Overdue or due-today promises (unpaid)
-            // 1: Unpaid accounts ordered by highest DaysPastDue, highest TotalDebt, oldest/missing LastActionDate
-            // 2: Paid accounts last
             var ordered = q
                 .OrderBy(x => x.Status == PortfolioAccountStatus.Paid
                     ? 2
@@ -1373,7 +1366,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             EnsureCaseNotReturnedForCollector(account);
             await _attendanceService.EnsureCollectorOperationalAsync(cancellationToken);
 
-            // Business Rule: Paid (PAGO) or Returned (DEVUELTO) cases block new promises/collection actions unless reopened by Supervisor/Admin
             if (account.Status == PortfolioAccountStatus.Paid || account.Status == PortfolioAccountStatus.Returned || account.LifecycleStatus == CaseLifecycleStatus.Returned)
                 throw new BusinessException("CASE_LOCKED", "El caso está en estado PAGO o DEVUELTO y no admite nuevas gestiones o promesas hasta ser reabierto por un Supervisor.", HttpStatusCode.BadRequest);
 
@@ -1396,7 +1388,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             if (request.Outcome == CollectionOutcome.PromiseToPay && (!request.PromisedAmount.HasValue || request.PromisedAmount <= 0))
                 throw new BusinessException("COLL_002", "El monto prometido debe ser positivo.", HttpStatusCode.BadRequest);
 
-            // Business Rule: RefusedToPay (NEGADO_A_PAGO) requires mandatory observation/reason and goes to Supervisor escalations inbox
             if (request.NewStatus == PortfolioAccountStatus.RefusedToPay)
             {
                 if (string.IsNullOrWhiteSpace(request.Notes))

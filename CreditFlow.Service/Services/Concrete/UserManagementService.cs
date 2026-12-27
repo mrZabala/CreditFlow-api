@@ -56,9 +56,25 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         public async Task ArchiveAsync(int id, CancellationToken cancellationToken = default)
         {
             if (id == _currentUser.UserId) throw new BusinessException("USER_001", "No puedes archivarte a ti mismo.", HttpStatusCode.BadRequest);
-            var user = await _context.Users.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); user.IsDeleted = true; user.Active = false; var tokens = await _context.RefreshTokens.Where(x => x.UserId == id && !x.IsRevoked).ToListAsync(cancellationToken); tokens.ForEach(x => x.IsRevoked = true); await _context.SaveChangesAsync(cancellationToken);
+            var user = await _context.Users.Include(x => x.Role).FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound();
+            EnsureCanManageTargetRole(user.Role?.Name ?? string.Empty);
+            user.IsDeleted = true; user.Active = false; var tokens = await _context.RefreshTokens.Where(x => x.UserId == id && !x.IsRevoked).ToListAsync(cancellationToken); tokens.ForEach(x => x.IsRevoked = true); await _context.SaveChangesAsync(cancellationToken);
         }
-        public async Task<ManagedUserDto> RestoreAsync(int id, CancellationToken cancellationToken = default) { var user = await _context.Users.IgnoreQueryFilters().Include(x => x.Role).Include(x => x.Team).FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); user.IsDeleted = false; user.Active = true; await _context.SaveChangesAsync(cancellationToken); return Map(user, 0); }
+        public async Task<ManagedUserDto> RestoreAsync(int id, CancellationToken cancellationToken = default)
+        {
+            var user = await _context.Users.IgnoreQueryFilters().Include(x => x.Role).Include(x => x.Team).FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound();
+            EnsureCanManageTargetRole(user.Role?.Name ?? string.Empty);
+            user.IsDeleted = false; user.Active = true; await _context.SaveChangesAsync(cancellationToken); return Map(user, 0);
+        }
+        private void EnsureCanManageTargetRole(string targetRole)
+        {
+            if (string.Equals(_currentUser.Role, Common.Constants.AppRoles.Supervisor, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(targetRole, Common.Constants.AppRoles.Supervisor, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(targetRole, Common.Constants.AppRoles.Collector, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new BusinessException("AUTH_ROLE_005", "Un supervisor solo puede gestionar usuarios con rol Supervisor o Agente.", HttpStatusCode.Forbidden);
+            }
+        }
         public async Task<CreditFlow.BussinesLogic.Dtos.Teams.TeamMemberPerformanceDto> AssignGoalAsync(int id, AssignCollectorGoalRequestDto request, CancellationToken cancellationToken = default) { var user = await _context.Users.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == RequireTenant(), cancellationToken) ?? throw NotFound(); user.TeamId = request.TeamId; var current = await _context.CollectorGoals.FirstOrDefaultAsync(x => x.UserId == id && x.IsCurrent, cancellationToken); if (current != null) current.IsCurrent = false; _context.CollectorGoals.Add(new CollectorGoal { TenantId = user.TenantId, UserId = id, TeamId = request.TeamId, CollectionGoalAmount = request.CollectionGoalAmount, TargetClientsCount = request.TargetClientsCount, GoalDueDate = request.GoalDueDate, IsCurrent = true }); await _context.SaveChangesAsync(cancellationToken); return new CreditFlow.BussinesLogic.Dtos.Teams.TeamMemberPerformanceDto { UserId = id, FullName = user.FullName, Username = user.Username, CollectionGoalAmount = request.CollectionGoalAmount, DaysRemaining = (request.GoalDueDate.Date - DateTime.UtcNow.Date).Days }; }
         private int RequireTenant() => _currentUser.TenantId ?? throw new BusinessException("TENANT_CONTEXT_REQUIRED", "El tenant activo es obligatorio.", HttpStatusCode.Forbidden);
         private static BusinessException NotFound() => new("USER_404", "Usuario no encontrado.", HttpStatusCode.NotFound);

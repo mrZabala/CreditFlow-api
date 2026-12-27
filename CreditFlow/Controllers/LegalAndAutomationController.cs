@@ -25,8 +25,6 @@ namespace CreditFlow.Controllers
             return tid;
         }
 
-        // ==================== MÓDULO LEGAL / COBRANZA JUDICIAL ====================
-
         [HttpGet("api/legal/candidates")]
         public async Task<IActionResult> GetLegalCandidates([FromQuery] int minDaysPastDue = 120, CancellationToken ct = default)
         {
@@ -161,8 +159,6 @@ namespace CreditFlow.Controllers
             await _context.SaveChangesAsync(ct);
             return Ok(new { legalCase.Id, legalCase.Stage, legalCase.LegalFees, legalCase.NextHearingAt });
         }
-
-        // ==================== REGLAS AUTOMÁTICAS DE REASIGNACIÓN ====================
 
         [HttpGet("api/automation/rules")]
         public async Task<IActionResult> GetRules(CancellationToken ct = default)

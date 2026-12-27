@@ -1,4 +1,4 @@
-﻿using CreditFlow.Domain.Entities;
+using CreditFlow.Domain.Entities;
 using System.Threading;
 using System.Threading.Tasks;
 

@@ -30,7 +30,6 @@ namespace CreditFlow.Controllers
         public Task<PagedResponseDto<ClientResponseDto>> GetPaged([FromQuery] PagedRequestDto request, CancellationToken cancellationToken)
             => _clientService.GetPagedAsync(request, cancellationToken);
 
-        // Vista 360° Directory & Profile (strict Agent isolation inside BpoCrmService)
         [HttpGet("360"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<PagedResponseDto<Client360ListItemDto>> Get360Paged(
             [FromQuery] int pageNumber = 1,

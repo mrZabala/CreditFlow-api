@@ -1,4 +1,4 @@
-﻿using CreditFlow.DataAccess.Repositories.Abstract;
+using CreditFlow.DataAccess.Repositories.Abstract;
 using CreditFlow.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using CreditFlow.Common.Models;
@@ -25,7 +25,6 @@ namespace CreditFlow.DataAccess.Repositories.Concrete
 
             return await query.AnyAsync(cancellationToken);
         }
-
 
         public async Task<(IReadOnlyList<Client> Items, int TotalCount)> GetPagedAsync(PagedRequestDto request, CancellationToken cancellationToken = default)
         {

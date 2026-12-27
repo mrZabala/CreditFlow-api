@@ -21,7 +21,6 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Configurar Serilog leyendo desde appsettings.json
 Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .CreateLogger();
@@ -36,7 +35,6 @@ try
     if (string.IsNullOrWhiteSpace(jwtKey))
         throw new InvalidOperationException("Debe configurarse Jwt:Key en appsettings.json.");
 
-    // 2. Controladores y Filtro Global de Excepciones
     builder.Services.AddControllers(options =>
     {
         options.Filters.Add<GlobalExceptionFilterAttribute>();
@@ -70,7 +68,6 @@ try
         });
     });
 
-    // 3. Inyección de Dependencias (Repositorios, Servicios, AutoMapper, DbContext)
     builder.Services.RegisterDependencies(builder.Configuration);
     builder.Services.AddScoped<IAuditService, AuditService>();
     builder.Services.AddHttpContextAccessor();
@@ -83,7 +80,6 @@ try
     builder.Services.AddHostedService<BrokenPromiseWorker>();
     builder.Services.AddHostedService<NotificationDispatcherWorker>();
 
-    // 4. Autenticación JWT
     var jwtIssuer = builder.Configuration["Jwt:Issuer"];
     var jwtAudience = builder.Configuration["Jwt:Audience"];
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -120,11 +116,10 @@ try
 
     builder.Services.AddAuthorization(options =>
     {
-        // Backoffice SaaS (SuperAdmin): SOLO gestión de Empresas (Tenants) y Usuarios
-        options.AddPolicy(SecurityPolicies.SuperAdminOnly, policy => policy.RequireRole(AppRoles.SuperAdmin));
-        options.AddPolicy(SecurityPolicies.CanManageUsers, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.SuperAdmin));
 
-        // Operación CreditFlow (exclusivo para los 3 roles operativos: Administrador, Supervisor y Agente)
+        options.AddPolicy(SecurityPolicies.SuperAdminOnly, policy => policy.RequireRole(AppRoles.SuperAdmin));
+        options.AddPolicy(SecurityPolicies.CanManageUsers, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.SuperAdmin));
+
         options.AddPolicy(SecurityPolicies.TenantAdminOnly, policy => policy.RequireRole(AppRoles.TenantAdmin));
         options.AddPolicy(SecurityPolicies.CanManageTeams, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
         options.AddPolicy(SecurityPolicies.CanViewTeamPerformance, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
@@ -142,7 +137,6 @@ try
         options.AddPolicy(SecurityPolicies.CanViewAuditLogs, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
     });
 
-    // 5. Rate Limiting para Auth y endpoints públicos
     builder.Services.AddRateLimiter(options =>
     {
         options.AddPolicy("AuthPolicy", httpContext =>
@@ -185,7 +179,6 @@ try
         options.KnownProxies.Clear();
     });
 
-    // 6. CORS restringido en Producción o abierto en Desarrollo
     var allowedOriginsRaw = builder.Configuration["Cors:AllowedOrigins"];
     builder.Services.AddCors(o => o.AddPolicy("EveryOne", policy =>
     {
@@ -224,7 +217,6 @@ try
         });
     }
 
-    // 6.5 Garantizar tablas Enterprise V2 de forma idempotente en arranque
     try
     {
         using var schemaScope = app.Services.CreateScope();
@@ -267,7 +259,6 @@ IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
     );
 ");
 
-        // Garantizar solo los 3 roles operativos (TenantAdmin, Supervisor, Collector) y cuentas demo por rol
         dbCtx.AllowCrossTenantOperations = true;
         var mainTenant = await dbCtx.Tenants.IgnoreQueryFilters().OrderBy(t => t.Id).FirstOrDefaultAsync();
         if (mainTenant != null)
@@ -309,7 +300,6 @@ IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
             await EnsureDemoRoleUserAsync("supervisor.demo", "Supervisor Operaciones", "supervisor.demo@creditflow.local", supRole?.Id, "CreditFlow2026!");
             await EnsureDemoRoleUserAsync("agente.demo", "Agente Cobranza Demo", "agente.demo@creditflow.local", colRole?.Id, "CreditFlow2026!");
 
-            // Asegurar que agente.demo tenga al menos 5 casos asignados si existen cuentas en el tenant
             var demoAgent = await dbCtx.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Username == "agente.demo");
             if (demoAgent != null)
             {
@@ -338,7 +328,6 @@ IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
         Log.Warning(ex, "No se pudo verificar esquema Enterprise V2 al iniciar.");
     }
 
-    // 7. Seeder inicial de Roles y Usuario Admin (deshabilitado en producción salvo opt-in explícito)
     if (builder.Configuration.GetValue<bool>("Seed:Enabled") &&
         (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Seed:AllowInProduction")))
     {
@@ -347,7 +336,6 @@ IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
         await DatabaseSeeder.SeedAsync(context, builder.Configuration["Seed:AdminPassword"]);
     }
 
-    // 8. Pipeline HTTP
     app.MapHealthChecks("/health");
     app.MapHealthChecks("/hc");
     app.MapGet("/", () => Results.Ok(new { service = "CreditFlow API", status = "ok" }));
@@ -372,7 +360,7 @@ catch (Exception ex)
     }
     catch
     {
-        // Preserve the original startup exception if the application directory is not writable.
+
     }
 
     Console.Error.WriteLine($"CreditFlow startup failure: {ex}");

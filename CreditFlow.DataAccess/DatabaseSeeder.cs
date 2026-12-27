@@ -14,9 +14,7 @@ namespace CreditFlow.DataAccess
     {
         public static async Task SeedAsync(CreditFlowDbContext context, string adminPassword, CancellationToken cancellationToken = default)
         {
-            // Production databases must be upgraded through EF migrations.
-            // EnsureCreated bypasses the migrations history and can leave an
-            // existing database inconsistent with the application model.
+
             await context.Database.MigrateAsync(cancellationToken);
             context.AllowCrossTenantOperations = true;
 
@@ -119,7 +117,6 @@ namespace CreditFlow.DataAccess
             }
             await context.SaveChangesAsync(cancellationToken);
 
-            // Seed multi-tenant demo companies: Empresa A & Empresa B (1 Supervisor + 1 Agente each)
             var superAdminRole = await context.Roles.IgnoreQueryFilters().SingleAsync(x => x.Name == AppRoles.SuperAdmin, cancellationToken);
             var supervisorRole = await context.Roles.IgnoreQueryFilters().SingleAsync(x => x.Name == AppRoles.Supervisor, cancellationToken);
             var collectorRole = await context.Roles.IgnoreQueryFilters().SingleAsync(x => x.Name == AppRoles.Collector, cancellationToken);
@@ -127,7 +124,6 @@ namespace CreditFlow.DataAccess
 
             await EnsureUserAsync(context, tenant.Id, "SuperAdmin CreditFlow", "superadmin", "superadmin@creditflow.local", superAdminRole.Id, Common.Enums.AgentSpecialty.Collection, demoPassword, cancellationToken);
 
-            // Seed realistic BPO operation in main tenant (2 Supervisors, 4 Agents, Banks, Cards, Dispositions, Templates, Portfolio & Leads)
             await SeedMainTenantBpoOperationAsync(context, tenant.Id, supervisorRole.Id, collectorRole.Id, demoPassword, cancellationToken);
 
             await SeedCompanyWithSupervisorAndAgentAsync(
@@ -290,11 +286,10 @@ namespace CreditFlow.DataAccess
             string password,
             CancellationToken ct)
         {
-            // 1. Two Supervisors
+
             var sup1 = await EnsureUserAsync(context, tenantId, "Carlos Méndez (Sup. Cobranza)", "sup.cobranza", "sup.cobranza@creditflow.local", supervisorRoleId, Common.Enums.AgentSpecialty.Collection, password, ct);
             var sup2 = await EnsureUserAsync(context, tenantId, "Laura Gómez (Sup. Tarjetas)", "sup.tarjetas", "sup.tarjetas@creditflow.local", supervisorRoleId, Common.Enums.AgentSpecialty.CardSales, password, ct);
 
-            // 2. Two Teams
             var teamCob = await context.CollectorTeams.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.TenantId == tenantId && t.Name == "Equipo Cobranza Bancaria", ct);
             if (teamCob == null)
             {
@@ -310,13 +305,11 @@ namespace CreditFlow.DataAccess
                 await context.SaveChangesAsync(ct);
             }
 
-            // 3. Four Agents (Collection, Collection, CardSales, Mixed)
             var ag1 = await EnsureUserAsync(context, tenantId, "Ana Rodríguez", "ag.cobranza1", "ag.cobranza1@creditflow.local", collectorRoleId, Common.Enums.AgentSpecialty.Collection, password, ct, teamCob.Id);
             var ag2 = await EnsureUserAsync(context, tenantId, "Luis Pérez", "ag.cobranza2", "ag.cobranza2@creditflow.local", collectorRoleId, Common.Enums.AgentSpecialty.Collection, password, ct, teamCob.Id);
             var ag3 = await EnsureUserAsync(context, tenantId, "Sofía Martínez", "ag.ventas1", "ag.ventas1@creditflow.local", collectorRoleId, Common.Enums.AgentSpecialty.CardSales, password, ct, teamSales.Id);
             var ag4 = await EnsureUserAsync(context, tenantId, "Miguel Santos", "ag.mixto1", "ag.mixto1@creditflow.local", collectorRoleId, Common.Enums.AgentSpecialty.Mixed, password, ct, teamCob.Id);
 
-            // 4. Goals
             var monthEnd = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, DateTime.DaysInMonth(DateTime.UtcNow.Year, DateTime.UtcNow.Month), 23, 59, 59, DateTimeKind.Utc);
             foreach (var (u, teamId, amt, cards) in new[] { (ag1, teamCob.Id, 250000m, 0), (ag2, teamCob.Id, 200000m, 0), (ag3, teamSales.Id, 0m, 25), (ag4, teamCob.Id, 150000m, 12) })
             {
@@ -333,7 +326,6 @@ namespace CreditFlow.DataAccess
             }
             await context.SaveChangesAsync(ct);
 
-            // 5. Two Banks
             var bank1 = await context.Banks.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.TenantId == tenantId && b.Code == "BPD", ct);
             if (bank1 == null)
             {
@@ -348,7 +340,6 @@ namespace CreditFlow.DataAccess
             }
             await context.SaveChangesAsync(ct);
 
-            // 6. Two Credit Cards in Catalog
             var card1 = await context.CardCatalogs.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Code == "BPD-VISA-CLASICA", ct);
             if (card1 == null)
             {
@@ -375,7 +366,6 @@ namespace CreditFlow.DataAccess
             }
             await context.SaveChangesAsync(ct);
 
-            // 7. Banking Disposition Tree
             if (!await context.DispositionCategories.IgnoreQueryFilters().AnyAsync(c => c.TenantId == tenantId, ct))
             {
                 var catEff = new DispositionCategory { TenantId = tenantId, Code = "CONTACTO_EFECTIVO", Name = "Contacto Efectivo", Scope = Common.Enums.DispositionScope.Collection, SortOrder = 1, Active = true };
@@ -398,7 +388,6 @@ namespace CreditFlow.DataAccess
                 await context.SaveChangesAsync(ct);
             }
 
-            // 8. Contact Templates
             if (!await context.ContactTemplates.IgnoreQueryFilters().AnyAsync(t => t.TenantId == tenantId, ct))
             {
                 context.ContactTemplates.AddRange(
@@ -409,7 +398,6 @@ namespace CreditFlow.DataAccess
                 await context.SaveChangesAsync(ct);
             }
 
-            // 9. Sample Portfolio Batch + Clients + Accounts + Payments + Card Leads
             if (!await context.PortfolioBatches.IgnoreQueryFilters().AnyAsync(b => b.TenantId == tenantId && b.BatchCode == "CART-DEMO-001", ct))
             {
                 var batch = new PortfolioBatch
@@ -474,7 +462,6 @@ namespace CreditFlow.DataAccess
                 context.PortfolioAccounts.AddRange(acc1, acc2, acc3, acc4);
                 await context.SaveChangesAsync(ct);
 
-                // Seed 1 Reconciled payment & 1 Reported payment pending Supervisor approval
                 context.PortfolioAccountPayments.AddRange(
                     new PortfolioAccountPayment
                     {
@@ -492,7 +479,6 @@ namespace CreditFlow.DataAccess
                     }
                 );
 
-                // Seed Card Leads across pipeline stages
                 context.CardLeads.AddRange(
                     new CardLead
                     {
@@ -514,7 +500,6 @@ namespace CreditFlow.DataAccess
                 await context.SaveChangesAsync(ct);
             }
 
-            // 10. Default Commission Rules
             if (!await context.CommissionRules.IgnoreQueryFilters().AnyAsync(r => r.TenantId == tenantId, ct))
             {
                 context.CommissionRules.AddRange(

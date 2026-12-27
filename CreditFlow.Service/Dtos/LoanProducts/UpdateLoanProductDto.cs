@@ -1,4 +1,4 @@
-﻿namespace CreditFlow.BussinesLogic.Dtos.LoanProducts
+namespace CreditFlow.BussinesLogic.Dtos.LoanProducts
 {
     public class UpdateLoanProductDto : CreateLoanProductDto
     {

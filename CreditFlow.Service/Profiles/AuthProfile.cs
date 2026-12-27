@@ -5,11 +5,11 @@ namespace CreditFlow.BussinesLogic.Profiles
 {
     public class AuthProfile : Profile
     {
-        public AuthProfile() 
+        public AuthProfile()
         { CreateMap<User, UserResponseDto>()
           .ForMember(d => d.Role, o => o.
-           MapFrom(s => s.Role.Name)); 
-           CreateMap<RegisterUserDto, User>(); 
+           MapFrom(s => s.Role.Name));
+           CreateMap<RegisterUserDto, User>();
         }
     }
 }

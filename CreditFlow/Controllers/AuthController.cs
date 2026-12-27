@@ -115,7 +115,6 @@ namespace CreditFlow.Controllers
 
             user.PasswordHash = PasswordHasher.Hash(request.NewPassword.Trim());
 
-            // Revocar todos los refresh tokens activos del usuario
             var activeTokens = await _context.RefreshTokens.IgnoreQueryFilters()
                 .Where(rt => rt.UserId == userId && !rt.IsRevoked)
                 .ToListAsync(cancellationToken);

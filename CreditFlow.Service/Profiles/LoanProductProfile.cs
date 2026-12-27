@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using CreditFlow.BussinesLogic.Dtos.LoanProducts;
 using CreditFlow.Domain.Entities;
 

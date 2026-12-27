@@ -95,7 +95,7 @@ namespace CreditFlow.BussinesLogic.Dtos.Attendance
         public string FullName { get; set; } = string.Empty;
         public string Username { get; set; } = string.Empty;
         public string? TeamName { get; set; }
-        public string LiveState { get; set; } = "Offline"; // Working, OnBreak, ClockedOut, LateNotClockedIn, NotClockedIn
+        public string LiveState { get; set; } = "Offline";
         public int? AttendanceLogId { get; set; }
         public DateTime? ClockInAt { get; set; }
         public DateTime? ClockOutAt { get; set; }
@@ -113,7 +113,7 @@ namespace CreditFlow.BussinesLogic.Dtos.Attendance
 
     public class AttendancePendingReviewItemDto
     {
-        public string Kind { get; set; } = string.Empty; // "Late" | "Break"
+        public string Kind { get; set; } = string.Empty;
         public int Id { get; set; }
         public int UserId { get; set; }
         public string FullName { get; set; } = string.Empty;

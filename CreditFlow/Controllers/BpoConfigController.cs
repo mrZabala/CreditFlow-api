@@ -14,7 +14,6 @@ namespace CreditFlow.Controllers
         private readonly IBpoCrmService _bpo;
         public BpoConfigController(IBpoCrmService bpo) => _bpo = bpo;
 
-        // Banks
         [HttpGet("api/banks")]
         public Task<IReadOnlyList<BankDto>> GetBanks(CancellationToken ct) => _bpo.GetBanksAsync(ct);
 
@@ -27,7 +26,6 @@ namespace CreditFlow.Controllers
         [HttpDelete("api/banks/{id:int}"), Authorize(Policy = SecurityPolicies.AdminOnly)]
         public async Task<IActionResult> DeleteBank(int id, CancellationToken ct) { await _bpo.DeleteBankAsync(id, ct); return NoContent(); }
 
-        // Card Catalog
         [HttpGet("api/card-catalog")]
         public Task<IReadOnlyList<CardCatalogDto>> GetCardCatalog([FromQuery] int? bankId = null, CancellationToken ct = default) => _bpo.GetCardCatalogAsync(bankId, ct);
 
@@ -40,7 +38,6 @@ namespace CreditFlow.Controllers
         [HttpDelete("api/card-catalog/{id:int}"), Authorize(Policy = SecurityPolicies.AdminOnly)]
         public async Task<IActionResult> DeleteCardCatalog(int id, CancellationToken ct) { await _bpo.DeleteCardCatalogAsync(id, ct); return NoContent(); }
 
-        // Dispositions Tree
         [HttpGet("api/dispositions")]
         public Task<IReadOnlyList<DispositionCategoryDto>> GetDispositions([FromQuery] DispositionScope? scope = null, CancellationToken ct = default) => _bpo.GetDispositionTreeAsync(scope, ct);
 
@@ -53,7 +50,6 @@ namespace CreditFlow.Controllers
         [HttpDelete("api/dispositions/{id:int}"), Authorize(Policy = SecurityPolicies.AdminOnly)]
         public async Task<IActionResult> DeleteDisposition(int id, CancellationToken ct) { await _bpo.DeleteDispositionAsync(id, ct); return NoContent(); }
 
-        // Contact Templates
         [HttpGet("api/contact-templates")]
         public Task<IReadOnlyList<ContactTemplateDto>> GetContactTemplates([FromQuery] ContactTemplateChannel? channel = null, CancellationToken ct = default) => _bpo.GetContactTemplatesAsync(channel, ct);
 

@@ -1,5 +1,6 @@
 using CreditFlow.BussinesLogic.Dtos.Auth;
 using CreditFlow.BussinesLogic.Services.Abstract;
+using CreditFlow.Common.Constants;
 using CreditFlow.Common.Exceptions;
 using CreditFlow.Common.Helpers;
 using CreditFlow.Common.Services;
@@ -12,7 +13,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 {
     public class TenantUserService : ITenantUserService
     {
-        private static readonly string[] AllowedRoles = ["TenantAdmin", "Analyst", "Collector"];
+        private static readonly string[] AllowedRoles = [AppRoles.TenantAdmin, AppRoles.Supervisor, AppRoles.Collector];
+        private static readonly string[] SupervisorAllowedRoles = [AppRoles.Supervisor, AppRoles.Collector];
         private readonly CreditFlowDbContext _context;
         private readonly ICurrentUserService _currentUser;
 
@@ -25,7 +27,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         public async Task<IReadOnlyList<UserResponseDto>> GetAllAsync(CancellationToken cancellationToken = default)
         {
             var query = _context.Users.AsNoTracking().Include(x => x.Role).AsQueryable();
-            if (string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.Ordinal))
+            if (string.Equals(_currentUser.Role, AppRoles.SuperAdmin, StringComparison.Ordinal))
                 query = query.IgnoreQueryFilters();
             return await query.OrderBy(x => x.FullName).Select(ToDtoExpression()).ToListAsync(cancellationToken);
         }
@@ -33,9 +35,8 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         public async Task<UserResponseDto> CreateAsync(CreateTenantUserDto request, CancellationToken cancellationToken = default)
         {
             var tenantId = RequireTenant();
-            var roleName = NormalizeRole(request.RoleName);
-            if (!AllowedRoles.Contains(roleName, StringComparer.Ordinal))
-                throw new BusinessException("AUTH_ROLE_004", "El rol solicitado no está permitido para una empresa.", HttpStatusCode.Forbidden);
+            var role = await ResolveRoleAsync(request.RoleId, request.RoleName, cancellationToken);
+            EnsureCanManageTargetRole(role.Name);
 
             var tenant = await _context.Tenants.FirstOrDefaultAsync(x => x.Id == tenantId && x.IsActive, cancellationToken);
             if (tenant == null)
@@ -45,7 +46,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             if (await _context.Users.IgnoreQueryFilters().AnyAsync(x => x.Email == request.Email || x.Username == request.Username, cancellationToken))
                 throw new BusinessException("AUTH_003", "El email o username ya está registrado.", HttpStatusCode.Conflict);
 
-            var role = await _context.Roles.SingleAsync(x => x.Name == roleName, cancellationToken);
             var user = new User
             {
                 TenantId = tenantId,
@@ -68,18 +68,27 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var user = await _context.Users.Include(x => x.Role).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
             if (user == null)
                 throw new BusinessException("AUTH_USER_001", "No se encontró el usuario en la empresa actual.", HttpStatusCode.NotFound);
+
+            EnsureCanManageTargetRole(user.Role?.Name ?? string.Empty);
+
             if (await _context.Users.IgnoreQueryFilters().AnyAsync(x => x.Id != id && x.Email == request.Email, cancellationToken))
                 throw new BusinessException("AUTH_003", "El email ya está registrado.", HttpStatusCode.Conflict);
 
             user.FullName = request.FullName.Trim();
             user.Email = request.Email.Trim();
-            if (!string.IsNullOrWhiteSpace(request.RoleName))
+
+            if (request.Active.HasValue)
+                user.Active = request.Active.Value;
+
+            if (!string.IsNullOrWhiteSpace(request.NewPassword))
+                user.PasswordHash = PasswordHasher.Hash(request.NewPassword.Trim());
+
+            if ((request.RoleId.HasValue && request.RoleId.Value > 0) || !string.IsNullOrWhiteSpace(request.RoleName))
             {
-                var roleName = NormalizeRole(request.RoleName);
-                if (!AllowedRoles.Contains(roleName, StringComparer.Ordinal))
-                    throw new BusinessException("AUTH_ROLE_004", "El rol solicitado no está permitido.", HttpStatusCode.Forbidden);
-                user.Role = await _context.Roles.SingleAsync(x => x.Name == roleName, cancellationToken);
-                user.RoleId = user.Role.Id;
+                var role = await ResolveRoleAsync(request.RoleId, request.RoleName, cancellationToken);
+                EnsureCanManageTargetRole(role.Name);
+                user.Role = role;
+                user.RoleId = role.Id;
             }
             await _context.SaveChangesAsync(cancellationToken);
             return ToDto(user);
@@ -91,13 +100,43 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             var user = await _context.Users.Include(x => x.Role).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
             if (user == null)
                 throw new BusinessException("AUTH_USER_001", "No se encontró el usuario en la empresa actual.", HttpStatusCode.NotFound);
+
+            EnsureCanManageTargetRole(user.Role?.Name ?? string.Empty);
+
             user.Active = active;
             await _context.SaveChangesAsync(cancellationToken);
             return ToDto(user);
         }
 
+        private async Task<Role> ResolveRoleAsync(int? roleId, string? roleName, CancellationToken cancellationToken)
+        {
+            Role? role = null;
+            if (roleId.HasValue && roleId.Value > 0)
+            {
+                role = await _context.Roles.FirstOrDefaultAsync(x => x.Id == roleId.Value && x.Active, cancellationToken);
+            }
+            else if (!string.IsNullOrWhiteSpace(roleName))
+            {
+                var normalized = roleName.Trim();
+                role = await _context.Roles.FirstOrDefaultAsync(x => x.Name == normalized && x.Active, cancellationToken);
+            }
+
+            if (role == null || !AllowedRoles.Contains(role.Name, StringComparer.Ordinal))
+                throw new BusinessException("AUTH_ROLE_004", "El rol solicitado no está permitido para una empresa.", HttpStatusCode.Forbidden);
+
+            return role;
+        }
+
+        private void EnsureCanManageTargetRole(string targetRole)
+        {
+            if (string.Equals(_currentUser.Role, AppRoles.Supervisor, StringComparison.OrdinalIgnoreCase) &&
+                !SupervisorAllowedRoles.Contains(targetRole, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new BusinessException("AUTH_ROLE_005", "Un supervisor solo puede gestionar usuarios con rol Supervisor o Agente.", HttpStatusCode.Forbidden);
+            }
+        }
+
         private int RequireTenant() => _currentUser.TenantId ?? throw new BusinessException("TENANT_CONTEXT_REQUIRED", "El tenant activo es obligatorio.", HttpStatusCode.Forbidden);
-        private static string NormalizeRole(string role) => role.Trim();
         private static UserResponseDto ToDto(User user) => new()
         {
             Id = user.Id, TenantId = user.TenantId, FullName = user.FullName, Username = user.Username,

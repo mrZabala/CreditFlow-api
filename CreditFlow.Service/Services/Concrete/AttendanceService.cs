@@ -113,7 +113,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             if (earlyMinutes > 5 && !log.PreRegisteredEarlyExit && string.IsNullOrWhiteSpace(request?.Reason))
                 throw new BusinessException("ATT_EARLY_REASON", "Debes indicar el motivo para retirarte antes de tu hora de salida.", HttpStatusCode.BadRequest);
 
-            // Close any open break automatically
             foreach (var openBreak in log.Breaks.Where(b => !b.EndedAt.HasValue && !b.IsDeleted))
             {
                 CloseBreak(openBreak, utcNow);
@@ -151,7 +150,6 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 throw new BusinessException("BREAK_REASON_REQUIRED", "Debes escribir un motivo o detalle para esta interrupción.", HttpStatusCode.BadRequest);
             }
 
-            // Close any previous open break before starting a new one
             foreach (var openBreak in log.Breaks.Where(b => !b.EndedAt.HasValue && !b.IsDeleted))
             {
                 CloseBreak(openBreak, utcNow);

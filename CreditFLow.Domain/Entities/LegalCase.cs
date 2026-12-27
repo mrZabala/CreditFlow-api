@@ -13,7 +13,7 @@ namespace CreditFlow.Domain.Entities
         public string CaseNumber { get; set; } = string.Empty;
         public string AssignedLawyer { get; set; } = string.Empty;
         public string? CourtName { get; set; }
-        public string Stage { get; set; } = "Notice"; // Notice, Demand, Litigation, Seizure, Settlement, Closed
+        public string Stage { get; set; } = "Notice";
         public decimal ClaimedAmount { get; set; }
         public decimal LegalFees { get; set; }
         public DateTime OpenedAt { get; set; } = DateTime.UtcNow;

@@ -4,15 +4,15 @@ namespace CreditFlow.Common.Enums
 {
     public enum CollectionChannel
     {
-        [Description("Llamada")] 
+        [Description("Llamada")]
         Call = 1,
-        [Description("WhatsApp")] 
+        [Description("WhatsApp")]
         WhatsApp = 2,
-        [Description("Correo")] 
+        [Description("Correo")]
         Email = 3,
         [Description("SMS")]
         SMS = 5,
-        [Description("Visita")] 
+        [Description("Visita")]
         Visit = 4
     }
 }

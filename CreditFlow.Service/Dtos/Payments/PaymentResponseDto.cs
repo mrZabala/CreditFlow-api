@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using CreditFlow.Common.Enums;
 namespace CreditFlow.BussinesLogic.Dtos.Payments
 {
-    public class PaymentResponseDto : CreatePaymentDto 
-    { 
-        public int Id { get; set; } 
+    public class PaymentResponseDto : CreatePaymentDto
+    {
+        public int Id { get; set; }
         public int LoanId { get; set; }
         public string ReceiptNumber { get; set; }
         public DateTime PaymentDate { get; set; }

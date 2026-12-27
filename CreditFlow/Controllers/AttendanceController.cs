@@ -20,7 +20,6 @@ namespace CreditFlow.Controllers
             _bpoService = bpoService;
         }
 
-        // Collector self-service endpoints (UserId strictly derived from JWT)
         [HttpGet("my-status"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<MyAttendanceStatusDto> MyStatus(CancellationToken cancellationToken)
             => _service.GetMyStatusAsync(cancellationToken);
@@ -49,7 +48,6 @@ namespace CreditFlow.Controllers
         public Task<MyAttendanceStatusDto> EndBreak(CancellationToken cancellationToken)
             => _service.EndBreakAsync(cancellationToken);
 
-        // Supervisor (TenantAdmin / Supervisor / SuperAdmin) WFM endpoints
         [HttpGet("schedules"), Authorize(Policy = SecurityPolicies.CanManageWfm)]
         public Task<IReadOnlyList<AgentScheduleDto>> Schedules(CancellationToken cancellationToken)
             => _service.GetSchedulesAsync(cancellationToken);

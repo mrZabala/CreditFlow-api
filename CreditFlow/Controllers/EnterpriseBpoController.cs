@@ -28,22 +28,18 @@ namespace CreditFlow.Controllers
             _context = context;
         }
 
-        // 1. Power Dialer
         [HttpGet("api/enterprise/power-dialer/next"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<PowerDialerNextDto> NextCase([FromQuery] int? currentClientId = null, CancellationToken ct = default)
             => _service.GetNextPowerDialerCaseAsync(currentClientId, ct);
 
-        // 2. Banking Compliance Check
         [HttpGet("api/enterprise/compliance/check/{clientId:int}"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<ComplianceCheckDto> CheckCompliance(int clientId, CancellationToken ct)
             => _service.CheckClientComplianceAsync(clientId, ct);
 
-        // 3. Batch Bank Payment Reconciliation
         [HttpPost("api/enterprise/payments/reconcile-file"), Authorize(Policy = SecurityPolicies.CanApproveOperations)]
         public Task<BatchReconciliationResultDto> ReconcileFile(IFormFile file, CancellationToken ct)
             => _service.ReconcileBankFileAsync(file, ct);
 
-        // 4. Bank Return File Export (CSV)
         [HttpGet("api/enterprise/exports/bank-return"), Authorize(Policy = SecurityPolicies.CanExportReports)]
         public async Task<IActionResult> ExportBankReturn([FromQuery] int? bankId = null, [FromQuery] int? batchId = null, CancellationToken ct = default)
         {
@@ -51,7 +47,6 @@ namespace CreditFlow.Controllers
             return File(content, "text/csv; charset=utf-8", fileName);
         }
 
-        // 5. QA Evaluations
         [HttpGet("api/enterprise/qa/candidates"), Authorize(Policy = SecurityPolicies.CanApproveOperations)]
         public Task<IReadOnlyList<QaActionCandidateDto>> QaCandidates([FromQuery] int take = 40, CancellationToken ct = default)
             => _service.GetQaCandidatesAsync(take, ct);
@@ -64,7 +59,6 @@ namespace CreditFlow.Controllers
         public Task<QaEvaluationDto> CreateQa(CreateQaEvaluationRequestDto request, CancellationToken ct)
             => _service.CreateQaEvaluationAsync(request, ct);
 
-        // 6. Commissions Engine
         [HttpGet("api/enterprise/commissions/rules"), Authorize(Policy = SecurityPolicies.CanApproveOperations)]
         public Task<IReadOnlyList<CommissionRuleDto>> CommissionRules(CancellationToken ct)
             => _service.GetCommissionRulesAsync(ct);
@@ -149,7 +143,6 @@ namespace CreditFlow.Controllers
             return Ok(new { settlement.Id, settlement.TotalPayout, settlement.ClosedAt, settlement.AgentCount });
         }
 
-        // 7. Telephony Webhook (Asterisk / FreePBX / Twilio / Issabel)
         [HttpPost("api/enterprise/webhooks/telephony"), AllowAnonymous, EnableRateLimiting("PublicPolicy")]
         public async Task<IActionResult> TelephonyWebhook(TelephonyWebhookRequestDto request, CancellationToken ct)
         {
@@ -167,7 +160,6 @@ namespace CreditFlow.Controllers
             return Ok(new { received = true, matched });
         }
 
-        // 8. Debtor Self-Service Autopayment Portal
         [HttpPost("api/enterprise/portal/generate-link/{accountId:int}"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<PortalLinkResponseDto> GeneratePortalLink(int accountId, CancellationToken ct)
             => _service.GenerateDebtorPortalLinkAsync(accountId, ct);

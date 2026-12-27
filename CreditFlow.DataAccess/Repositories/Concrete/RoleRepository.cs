@@ -9,7 +9,7 @@ namespace CreditFlow.DataAccess.Repositories.Concrete
     public class RoleRepository : BaseRepository<Role>, IRoleRepository
     {
         public RoleRepository(CreditFlowDbContext context) : base(context) { }
-        public Task<Role> GetByNameAsync(string name, CancellationToken cancellationToken = default) 
+        public Task<Role> GetByNameAsync(string name, CancellationToken cancellationToken = default)
             => Set.FirstOrDefaultAsync(x => !x.IsDeleted && x.Name == name, cancellationToken);
     }
 }
