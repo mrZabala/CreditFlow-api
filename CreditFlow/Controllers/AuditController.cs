@@ -33,6 +33,11 @@ namespace CreditFlow.Controllers
             _auditService = auditService;
         }
 
+        private int RequireTenantId() =>
+            _currentUser.TenantId is > 0
+                ? _currentUser.TenantId.Value
+                : throw new CreditFlow.Common.Exceptions.BusinessException("TENANT_REQUIRED", "Contexto de empresa (Tenant) obligatorio.", System.Net.HttpStatusCode.Forbidden);
+
         [HttpGet]
         public async Task<IActionResult> GetPaged(
             [FromQuery] DateTime? from = null,
@@ -47,7 +52,7 @@ namespace CreditFlow.Controllers
             [FromQuery] int pageSize = 25,
             CancellationToken cancellationToken = default)
         {
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             pageNumber = Math.Max(1, pageNumber);
             pageSize = Math.Clamp(pageSize, 1, 100);
 
@@ -81,7 +86,7 @@ namespace CreditFlow.Controllers
         [HttpGet("summary")]
         public async Task<IActionResult> GetSummary(CancellationToken cancellationToken = default)
         {
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             var since = DateTime.UtcNow.AddDays(-30);
 
             var logs = await _context.CrmAuditLogs.AsNoTracking()
@@ -101,7 +106,7 @@ namespace CreditFlow.Controllers
         [HttpGet("entity/{entityType}/{entityId}")]
         public async Task<IActionResult> GetEntityTimeline(string entityType, string entityId, CancellationToken cancellationToken = default)
         {
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             var items = await _context.CrmAuditLogs.AsNoTracking()
                 .Where(x => x.TenantId == tenantId && x.EntityType == entityType && x.EntityId == entityId)
                 .OrderByDescending(x => x.CreatedAtUtc)
@@ -135,7 +140,7 @@ namespace CreditFlow.Controllers
             [FromQuery] string? search = null,
             CancellationToken cancellationToken = default)
         {
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             var rows = await BuildFilteredQuery(tenantId, from, to, module, action, role, null, null, search)
                 .OrderByDescending(x => x.CreatedAtUtc)
                 .Take(5000)

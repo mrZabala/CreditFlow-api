@@ -54,7 +54,9 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             try
             {
                 var http = _httpContextAccessor.HttpContext;
-                var tenantId = overrideTenantId ?? _currentUser.TenantId ?? 1;
+                var tenantId = overrideTenantId ?? _currentUser.TenantId;
+                if (!tenantId.HasValue || tenantId.Value <= 0)
+                    return;
                 var userId = overrideUserId ?? _currentUser.UserId;
                 var userName = overrideUserName
                     ?? _currentUser.Username
@@ -76,7 +78,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
 
                 var entry = new CrmAuditLog
                 {
-                    TenantId = tenantId,
+                    TenantId = tenantId.Value,
                     UserId = userId,
                     UserName = userName.Length > 145 ? userName[..145] : userName,
                     UserRole = userRole.Length > 55 ? userRole[..55] : userRole,

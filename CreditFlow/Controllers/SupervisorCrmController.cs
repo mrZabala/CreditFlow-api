@@ -40,6 +40,11 @@ namespace CreditFlow.Controllers
             _auditService = auditService;
         }
 
+        private int RequireTenantId() =>
+            _currentUser.TenantId is > 0
+                ? _currentUser.TenantId.Value
+                : throw new CreditFlow.Common.Exceptions.BusinessException("TENANT_REQUIRED", "Contexto de empresa (Tenant) obligatorio.", System.Net.HttpStatusCode.Forbidden);
+
         // =========================================================================
         // 1. DRY-RUN VALIDATION & RECONCILIATION COUNT BEFORE IMPORTING DATA
         // =========================================================================
@@ -50,7 +55,7 @@ namespace CreditFlow.Controllers
             if (file == null || file.Length == 0)
                 return BadRequest(new { message = "Selecciona un archivo Excel (.xlsx) o CSV para validar." });
 
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
             if (ext is not (".csv" or ".xlsx" or ".xls"))
                 return BadRequest(new { message = "Formato no soportado. Usa .xlsx o .csv." });
@@ -190,7 +195,7 @@ namespace CreditFlow.Controllers
         [Authorize(Policy = SecurityPolicies.CanViewAllPortfolios)]
         public async Task<IActionResult> GetBatchValidationReport(int batchId, CancellationToken cancellationToken = default)
         {
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             var batch = await _context.PortfolioBatches.AsNoTracking()
                 .FirstOrDefaultAsync(b => b.Id == batchId && b.TenantId == tenantId && !b.IsDeleted, cancellationToken);
             if (batch == null) return NotFound(new { message = "Lote de cartera no encontrado." });
@@ -265,7 +270,7 @@ namespace CreditFlow.Controllers
             [FromQuery] int pageSize = 25,
             CancellationToken cancellationToken = default)
         {
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             pageNumber = Math.Max(1, pageNumber);
             pageSize = Math.Clamp(pageSize, 1, 100);
 
@@ -401,7 +406,7 @@ namespace CreditFlow.Controllers
             if (request.AccountIds == null || request.AccountIds.Count == 0)
                 return BadRequest(new { message = "Selecciona al menos una cuenta." });
 
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             var accounts = await _context.PortfolioAccounts
                 .Where(a => a.TenantId == tenantId && !a.IsDeleted && request.AccountIds.Contains(a.Id))
                 .ToListAsync(cancellationToken);
@@ -494,7 +499,7 @@ namespace CreditFlow.Controllers
             if (request.CollectorIds == null || request.CollectorIds.Count == 0)
                 return BadRequest(new { message = "Selecciona al menos un agente activo." });
 
-            var tenantId = _currentUser.TenantId ?? 1;
+            var tenantId = RequireTenantId();
             var activeCollectors = await _context.Users.AsNoTracking()
                 .Where(u => u.TenantId == tenantId && u.Active && !u.IsDeleted && request.CollectorIds.Contains(u.Id))
                 .Select(u => new { u.Id, u.FullName })
