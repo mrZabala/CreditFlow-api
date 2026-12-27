@@ -57,6 +57,10 @@ namespace CreditFlow.DataAccess
         public DbSet<QaEvaluation> QaEvaluations { get; set; }
         public DbSet<CommissionRule> CommissionRules { get; set; }
         public DbSet<DebtorPortalToken> DebtorPortalTokens { get; set; }
+        public DbSet<PasswordResetToken> PasswordResetTokens { get; set; }
+        public DbSet<CommissionSettlement> CommissionSettlements { get; set; }
+        public DbSet<LegalCase> LegalCases { get; set; }
+        public DbSet<ReassignmentRule> ReassignmentRules { get; set; }
 
         public string CurrentUserName { get; set; } = "system";
         public bool AllowCrossTenantOperations { get; set; }
@@ -67,6 +71,51 @@ namespace CreditFlow.DataAccess
         {
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(CreditFlowDbContext).Assembly);
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<PasswordResetToken>(e =>
+            {
+                e.ToTable("PasswordResetTokens", "security");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.TokenHash).HasMaxLength(128).IsRequired();
+                e.HasIndex(x => x.TokenHash);
+                e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CommissionSettlement>(e =>
+            {
+                e.ToTable("CommissionSettlements", "bpo");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Currency).HasMaxLength(10);
+                e.Property(x => x.TotalRecovery).HasPrecision(18, 2);
+                e.Property(x => x.TotalCommission).HasPrecision(18, 2);
+                e.Property(x => x.TotalCardBonus).HasPrecision(18, 2);
+                e.Property(x => x.TotalPayout).HasPrecision(18, 2);
+                e.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<LegalCase>(e =>
+            {
+                e.ToTable("LegalCases", "bpo");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.CaseNumber).HasMaxLength(80).IsRequired();
+                e.Property(x => x.AssignedLawyer).HasMaxLength(150).IsRequired();
+                e.Property(x => x.CourtName).HasMaxLength(200);
+                e.Property(x => x.Stage).HasMaxLength(40).IsRequired();
+                e.Property(x => x.ClaimedAmount).HasPrecision(18, 2);
+                e.Property(x => x.LegalFees).HasPrecision(18, 2);
+                e.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+                e.HasOne(x => x.PortfolioAccount).WithMany().HasForeignKey(x => x.PortfolioAccountId).OnDelete(DeleteBehavior.Restrict);
+                e.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<ReassignmentRule>(e =>
+            {
+                e.ToTable("ReassignmentRules", "bpo");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Name).HasMaxLength(150).IsRequired();
+                e.Property(x => x.ActionType).HasMaxLength(40).IsRequired();
+                e.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            });
 
             foreach (var entityType in modelBuilder.Model.GetEntityTypes()
                 .Where(x => typeof(ITenantEntity).IsAssignableFrom(x.ClrType)))

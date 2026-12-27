@@ -6,9 +6,10 @@ namespace CreditFlow.Common.Enums
     {
         [Description("Solicitado")] Requested = 1,
         [Description("Aprobado")] Approved = 2,
-        [Description("Al Día")] Current = 3,
+        [Description("Al DÃ­a")] Current = 3,
         [Description("En Mora")] Overdue = 4,
         [Description("Pagado")] Paid = 5,
-        [Description("Castigado")] WrittenOff = 6
+        [Description("Castigado")] WrittenOff = 6,
+        [Description("Rechazado")] Rejected = 7
     }
 }

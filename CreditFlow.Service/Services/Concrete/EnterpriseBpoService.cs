@@ -94,8 +94,21 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
         {
             var tenantId = RequireTenant();
             var today = DateTime.UtcNow.Date;
-            // RD / AST local time (UTC-4)
-            var localHour = DateTime.UtcNow.AddHours(-4).Hour;
+            // Zona horaria dinámica por Tenant desde SystemSettings (fallback AST UTC-4)
+            var tzSetting = await _context.SystemSettings.AsNoTracking()
+                .Where(s => s.TenantId == tenantId && !s.IsDeleted && s.Key == "TimeZone")
+                .Select(s => s.Value)
+                .FirstOrDefaultAsync(ct);
+            int localHour;
+            try
+            {
+                var tz = !string.IsNullOrWhiteSpace(tzSetting) ? TimeZoneInfo.FindSystemTimeZoneById(tzSetting.Trim()) : null;
+                localHour = tz != null ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz).Hour : DateTime.UtcNow.AddHours(-4).Hour;
+            }
+            catch
+            {
+                localHour = DateTime.UtcNow.AddHours(-4).Hour;
+            }
 
             var bank = await _context.PortfolioAccounts.AsNoTracking()
                 .Include(a => a.Bank)
@@ -481,6 +494,11 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 .ToDictionaryAsync(x => x.AgentId, x => x.Count, ct);
 
             var defaultCardBonus = rules.FirstOrDefault(r => r.CardActivationBonus > 0)?.CardActivationBonus ?? 750m;
+            var tenantCurrency = await _context.SystemSettings.AsNoTracking()
+                .Where(s => s.TenantId == tenantId && !s.IsDeleted && s.Key == "DefaultCurrency")
+                .Select(s => s.Value)
+                .FirstOrDefaultAsync(ct);
+            var effectiveCurrency = string.IsNullOrWhiteSpace(tenantCurrency) ? "DOP" : tenantCurrency.Trim().ToUpperInvariant();
 
             return agents.Select(ag =>
             {
@@ -505,7 +523,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     ValidatedCardsActivated = cardsCount,
                     CardBonusAmount = cardBonus,
                     TotalPayout = recComm + cardBonus,
-                    Currency = "DOP"
+                    Currency = effectiveCurrency
                 };
             }).OrderByDescending(x => x.TotalPayout).ToList();
         }

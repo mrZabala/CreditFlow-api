@@ -106,11 +106,117 @@ namespace CreditFlow.Controllers
             await _context.SaveChangesAsync(cancellationToken);
             return Ok(new { message = "Contraseña actualizada correctamente." });
         }
+
+        [HttpPost("forgot-password")]
+        [AllowAnonymous]
+        [EnableRateLimiting("AuthPolicy")]
+        public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto request, CancellationToken cancellationToken)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Email))
+                return BadRequest(new { message = "El correo electrónico es requerido." });
+
+            var normalized = request.Email.Trim().ToLowerInvariant();
+            _context.AllowCrossTenantOperations = true;
+            var user = await _context.Users.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(u => u.Email.ToLower() == normalized && !u.IsDeleted && u.Active, cancellationToken);
+
+            if (user != null)
+            {
+                var rawToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawToken))).ToLowerInvariant();
+
+                _context.PasswordResetTokens.Add(new CreditFlow.Domain.Entities.Auth.PasswordResetToken
+                {
+                    UserId = user.Id,
+                    TokenHash = hash,
+                    ExpiresAt = System.DateTime.UtcNow.AddHours(2),
+                    IsUsed = false,
+                    Active = true
+                });
+
+                if (user.TenantId > 0)
+                {
+                    var anyClientId = await _context.Clients.IgnoreQueryFilters()
+                        .Where(c => c.TenantId == user.TenantId && !c.IsDeleted)
+                        .Select(c => c.Id)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (anyClientId > 0)
+                    {
+                        _context.NotificationLogs.Add(new CreditFlow.Domain.Entities.NotificationLog
+                        {
+                            TenantId = user.TenantId,
+                            ClientId = anyClientId,
+                            Channel = CreditFlow.Common.Enums.CollectionChannel.Email,
+                            Recipient = user.Email,
+                            Subject = "Recuperación de contraseña - CreditFlow",
+                            Message = $"Usa este código para restablecer tu contraseña en /reset-password (válido por 2 horas): {rawToken}",
+                            Status = "Queued",
+                            Active = true
+                        });
+                    }
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            return Ok(new { message = "Si el correo existe en CreditFlow, hemos enviado las instrucciones para restablecer tu contraseña." });
+        }
+
+        [HttpPost("reset-password")]
+        [AllowAnonymous]
+        [EnableRateLimiting("AuthPolicy")]
+        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequestDto request, CancellationToken cancellationToken)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Token) || string.IsNullOrWhiteSpace(request.NewPassword))
+                return BadRequest(new { message = "Token y nueva contraseña son requeridos." });
+
+            if (request.NewPassword.Trim().Length < 8)
+                return BadRequest(new { message = "La nueva contraseña debe tener al menos 8 caracteres." });
+
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(request.Token.Trim()))).ToLowerInvariant();
+            _context.AllowCrossTenantOperations = true;
+
+            var reset = await _context.PasswordResetTokens.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(t => t.TokenHash == hash && !t.IsUsed && !t.IsDeleted && t.ExpiresAt > System.DateTime.UtcNow, cancellationToken);
+
+            if (reset == null)
+                return BadRequest(new { message = "El token de recuperación es inválido o ha expirado." });
+
+            var user = await _context.Users.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(u => u.Id == reset.UserId && !u.IsDeleted && u.Active, cancellationToken);
+            if (user == null)
+                return BadRequest(new { message = "Usuario no válido." });
+
+            user.PasswordHash = PasswordHasher.Hash(request.NewPassword.Trim());
+            reset.IsUsed = true;
+            reset.UsedAt = System.DateTime.UtcNow;
+
+            var activeTokens = await _context.RefreshTokens.IgnoreQueryFilters()
+                .Where(rt => rt.UserId == user.Id && !rt.IsRevoked)
+                .ToListAsync(cancellationToken);
+            foreach (var rt in activeTokens)
+                rt.IsRevoked = true;
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return Ok(new { message = "Contraseña restablecida correctamente. Ya puedes iniciar sesión." });
+        }
     }
 
     public sealed class ChangePasswordRequestDto
     {
         public string CurrentPassword { get; set; } = string.Empty;
+        public string NewPassword { get; set; } = string.Empty;
+    }
+
+    public sealed class ForgotPasswordRequestDto
+    {
+        public string Email { get; set; } = string.Empty;
+    }
+
+    public sealed class ResetPasswordRequestDto
+    {
+        public string Token { get; set; } = string.Empty;
         public string NewPassword { get; set; } = string.Empty;
     }
 }
