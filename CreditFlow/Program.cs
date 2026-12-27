@@ -5,11 +5,14 @@ using CreditFlow.Common.Constants;
 using CreditFlow.Common.Models;
 using CreditFlow.BussinesLogic.Workers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Serilog;
 using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -74,6 +77,8 @@ try
     builder.Services.AddHostedService<BrokenPromiseWorker>();
 
     // 4. Autenticación JWT
+    var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+    var jwtAudience = builder.Configuration["Jwt:Audience"];
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         .AddJwtBearer(options =>
         {
@@ -81,8 +86,10 @@ try
             {
                 ValidateIssuerSigningKey = true,
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
-                ValidateIssuer = false,
-                ValidateAudience = false,
+                ValidateIssuer = !string.IsNullOrWhiteSpace(jwtIssuer),
+                ValidIssuer = jwtIssuer,
+                ValidateAudience = !string.IsNullOrWhiteSpace(jwtAudience),
+                ValidAudience = jwtAudience,
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.FromMinutes(1),
                 RoleClaimType = ClaimTypes.Role,
@@ -127,17 +134,54 @@ try
         options.AddPolicy(SecurityPolicies.CanManageWfm, policy => policy.RequireRole(AppRoles.TenantAdmin, AppRoles.Supervisor));
     });
 
-    // 5. CORS abierto por defecto (*) o restringido mediante Cors:AllowedOrigins (lista separada por comas)
+    // 5. Rate Limiting para Auth y endpoints públicos
+    builder.Services.AddRateLimiter(options =>
+    {
+        options.AddPolicy("AuthPolicy", httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+
+        options.AddPolicy("PublicPolicy", httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 15,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
+
+        options.OnRejected = async (context, token) =>
+        {
+            context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            context.HttpContext.Response.ContentType = "application/json";
+            await context.HttpContext.Response.WriteAsJsonAsync(new ErrorResponse
+            {
+                Code = "RATE_LIMIT_EXCEEDED",
+                Message = "Demasiadas solicitudes. Intenta nuevamente en un minuto.",
+                StatusCode = StatusCodes.Status429TooManyRequests
+            }, token);
+        };
+    });
+
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+
+    // 6. CORS restringido en Producción o abierto en Desarrollo
     var allowedOriginsRaw = builder.Configuration["Cors:AllowedOrigins"];
     builder.Services.AddCors(o => o.AddPolicy("EveryOne", policy =>
     {
-        if (string.IsNullOrWhiteSpace(allowedOriginsRaw) || allowedOriginsRaw.Trim() == "*")
-        {
-            policy.AllowAnyOrigin()
-                  .AllowAnyHeader()
-                  .AllowAnyMethod();
-        }
-        else
+        if (!string.IsNullOrWhiteSpace(allowedOriginsRaw) && allowedOriginsRaw.Trim() != "*")
         {
             var origins = allowedOriginsRaw
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -145,9 +189,22 @@ try
                   .AllowAnyHeader()
                   .AllowAnyMethod();
         }
+        else if (builder.Environment.IsDevelopment())
+        {
+            policy.AllowAnyOrigin()
+                  .AllowAnyHeader()
+                  .AllowAnyMethod();
+        }
+        else
+        {
+            policy.WithOrigins("https://creditflow.epena.dev")
+                  .AllowAnyHeader()
+                  .AllowAnyMethod();
+        }
     }));
 
     var app = builder.Build();
+    app.UseForwardedHeaders();
 
     if (app.Environment.IsDevelopment())
     {
@@ -159,8 +216,9 @@ try
         });
     }
 
-    // 7. Seeder inicial de Roles y Usuario Admin
-    if (builder.Configuration.GetValue<bool>("Seed:Enabled"))
+    // 7. Seeder inicial de Roles y Usuario Admin (deshabilitado en producción salvo opt-in explícito)
+    if (builder.Configuration.GetValue<bool>("Seed:Enabled") &&
+        (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Seed:AllowInProduction")))
     {
         using var scope = app.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<CreditFlowDbContext>();
@@ -175,6 +233,7 @@ try
     app.UseSerilogRequestLogging();
     app.UseHttpsRedirection();
     app.UseCors("EveryOne");
+    app.UseRateLimiter();
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();

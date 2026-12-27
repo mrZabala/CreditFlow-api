@@ -9,10 +9,11 @@ jobs:
   deploy:
     runs-on: self-hosted
     steps:
-      - name: Pull latest changes & rebuild backend
+      - name: Pull latest changes, verify build & rebuild backend
         run: |
           cd ~/CreditFlowEnv/CreditFlow-api
           git pull origin main
+          dotnet build CreditFlow/CreditFlow.csproj --configuration Release
           cd ~/CreditFlowEnv
           docker compose up -d --build backend
           docker image prune -f

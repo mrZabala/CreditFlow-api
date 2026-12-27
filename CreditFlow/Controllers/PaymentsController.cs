@@ -10,7 +10,7 @@ namespace CreditFlow.Controllers
 {
     [ApiController]
     [Route("api/payments")]
-    [Authorize]
+    [Authorize(Policy = SecurityPolicies.CanRegisterPayments)]
     public class PaymentsController : ControllerBase
     {
         private readonly IPaymentService _paymentService;

@@ -22,6 +22,7 @@ namespace CreditFlow.Controllers
             => _managementService.GetPagedAsync(pageNumber, pageSize, search, role, includeArchived, cancellationToken);
 
         [HttpGet("collectors")]
+        [Authorize(Policy = SecurityPolicies.CanManageTeams)]
         public Task<IReadOnlyList<CollectorOptionDto>> Collectors(CancellationToken cancellationToken) => _managementService.GetCollectorsAsync(cancellationToken);
 
         [HttpGet("{id:int}")]
@@ -34,6 +35,7 @@ namespace CreditFlow.Controllers
         public Task<ManagedUserDto> Restore(int id, CancellationToken cancellationToken) => _managementService.RestoreAsync(id, cancellationToken);
 
         [HttpPut("{id:int}/goal")]
+        [Authorize(Policy = SecurityPolicies.CanManageTeams)]
         public Task<CreditFlow.BussinesLogic.Dtos.Teams.TeamMemberPerformanceDto> Goal(int id, AssignCollectorGoalRequestDto request, CancellationToken cancellationToken) => _managementService.AssignGoalAsync(id, request, cancellationToken);
 
         [HttpGet]

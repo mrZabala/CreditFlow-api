@@ -1,10 +1,12 @@
 using System;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace CreditFlow.DataAccess.Migrations
 {
+    [DbContext(typeof(CreditFlowDbContext))]
     [Migration("20261215090000_ProductionClosure")]
     public partial class ProductionClosure : Migration
     {

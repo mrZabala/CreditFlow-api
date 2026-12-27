@@ -151,15 +151,29 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             decimal totalAmount = 0m;
             var unmatched = new List<string>();
 
-            var accounts = await _context.PortfolioAccounts
+            var accountList = await _context.PortfolioAccounts
                 .Where(a => a.TenantId == tenantId && !a.IsDeleted)
-                .ToDictionaryAsync(a => a.ExternalAccountNumber.Trim().ToUpperInvariant(), ct);
+                .OrderByDescending(a => a.Id)
+                .ToListAsync(ct);
+
+            var accounts = accountList
+                .GroupBy(a => a.ExternalAccountNumber.Trim().ToUpperInvariant())
+                .ToDictionary(g => g.Key, g => g.First());
 
             var reportedPayments = await _context.PortfolioAccountPayments
                 .Where(p => p.TenantId == tenantId && !p.IsDeleted && !p.IsReversed && p.ReconciliationStatus == PaymentReconciliationStatus.Reported)
                 .ToListAsync(ct);
 
+            var existingReconciledKeys = (await _context.PortfolioAccountPayments
+                .AsNoTracking()
+                .Where(p => p.TenantId == tenantId && !p.IsDeleted && !p.IsReversed && p.ReconciliationStatus == PaymentReconciliationStatus.Reconciled)
+                .Select(p => new { p.PortfolioAccountId, p.ReferenceNumber, p.Amount })
+                .ToListAsync(ct))
+                .Select(p => $"{p.PortfolioAccountId}|{(p.ReferenceNumber ?? string.Empty).Trim().ToUpperInvariant()}|{p.Amount:0.00}")
+                .ToHashSet(StringComparer.Ordinal);
+
             var seq = await _context.PortfolioAccountPayments.CountAsync(p => p.TenantId == tenantId, ct);
+            await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
             for (var i = 0; i < rows.Count; i++)
             {
@@ -180,6 +194,14 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                     continue;
                 }
 
+                var normalizedRef = string.IsNullOrWhiteSpace(refNum) ? "BANK-FILE" : refNum.Trim();
+                var idempotencyKey = $"{account.Id}|{normalizedRef.ToUpperInvariant()}|{amt:0.00}";
+                if (existingReconciledKeys.Contains(idempotencyKey))
+                {
+                    unmatched.Add($"Fila {i + 2}: pago duplicado ya conciliado (cuenta {accNum}, ref {normalizedRef}).");
+                    continue;
+                }
+
                 var match = reportedPayments.FirstOrDefault(p =>
                     p.PortfolioAccountId == account.Id &&
                     ((!string.IsNullOrWhiteSpace(refNum) && string.Equals(p.ReferenceNumber, refNum, StringComparison.OrdinalIgnoreCase)) ||
@@ -197,6 +219,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                         account.LifecycleStatus = CaseLifecycleStatus.Completed;
                     }
                     reportedPayments.Remove(match);
+                    existingReconciledKeys.Add(idempotencyKey);
                     reconciledExisting++;
                     totalAmount += match.Amount;
                 }
@@ -211,7 +234,7 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                         PaymentDate = DateTime.UtcNow,
                         Amount = amt,
                         PaymentMethod = PaymentMethod.Transfer,
-                        ReferenceNumber = string.IsNullOrWhiteSpace(refNum) ? "BANK-FILE" : refNum,
+                        ReferenceNumber = normalizedRef,
                         ReconciliationStatus = PaymentReconciliationStatus.Reconciled,
                         ApprovedByUserId = userId,
                         ApprovedAt = DateTime.UtcNow,
@@ -226,12 +249,14 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                         account.Status = PortfolioAccountStatus.Paid;
                         account.LifecycleStatus = CaseLifecycleStatus.Completed;
                     }
+                    existingReconciledKeys.Add(idempotencyKey);
                     createdReconciled++;
                     totalAmount += amt;
                 }
             }
 
             await _context.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             return new BatchReconciliationResultDto
             {
                 TotalRows = rows.Count,
@@ -549,6 +574,9 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
                 .FirstOrDefaultAsync(t => t.Token == token && !t.IsDeleted, ct)
                 ?? throw new BusinessException("PORTAL_404", "Enlace de pago no encontrado o inválido.", HttpStatusCode.NotFound);
 
+            if (portal.IsUsed)
+                throw new BusinessException("PORTAL_USED", "Este enlace de pago ya fue utilizado.", HttpStatusCode.Gone);
+
             if (portal.ExpiresAt < DateTime.UtcNow)
                 throw new BusinessException("PORTAL_EXP", "Este enlace de pago ha expirado.", HttpStatusCode.Gone);
 
@@ -579,11 +607,26 @@ namespace CreditFlow.BussinesLogic.Services.Concrete
             if (request.Amount <= 0 || string.IsNullOrWhiteSpace(request.ReferenceNumber))
                 throw new BusinessException("PORTAL_PAY_001", "Monto positivo y número de referencia son obligatorios.", HttpStatusCode.BadRequest);
 
+            if (!string.IsNullOrWhiteSpace(request.EvidenceDataBase64))
+            {
+                const int maxEvidenceBytes = 5 * 1024 * 1024;
+                if (request.EvidenceDataBase64.Length > (maxEvidenceBytes * 4 / 3) + 128)
+                    throw new BusinessException("PORTAL_PAY_SIZE", "El comprobante excede el tamaño máximo permitido (5 MB).", HttpStatusCode.BadRequest);
+
+                var allowedTypes = new[] { "image/jpeg", "image/png", "image/webp", "application/pdf" };
+                var contentType = (request.EvidenceContentType ?? string.Empty).Trim().ToLowerInvariant();
+                if (!string.IsNullOrWhiteSpace(contentType) && !allowedTypes.Contains(contentType))
+                    throw new BusinessException("PORTAL_PAY_MIME", "Tipo de archivo no permitido. Usa JPG, PNG, WEBP o PDF.", HttpStatusCode.BadRequest);
+            }
+
             _context.AllowCrossTenantOperations = true;
             var portal = await _context.DebtorPortalTokens.IgnoreQueryFilters()
                 .Include(t => t.PortfolioAccount)
                 .FirstOrDefaultAsync(t => t.Token == token && !t.IsDeleted, ct)
                 ?? throw new BusinessException("PORTAL_404", "Enlace de pago no encontrado.", HttpStatusCode.NotFound);
+
+            if (portal.IsUsed)
+                throw new BusinessException("PORTAL_USED", "Este enlace de pago ya fue utilizado.", HttpStatusCode.Gone);
 
             if (portal.ExpiresAt < DateTime.UtcNow)
                 throw new BusinessException("PORTAL_EXP", "Este enlace de pago ha expirado.", HttpStatusCode.Gone);

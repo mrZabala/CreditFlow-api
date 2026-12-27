@@ -9,7 +9,7 @@ namespace CreditFlow.Controllers
 {
     [ApiController]
     [Route("api/collections")]
-    [Authorize]
+    [Authorize(Policy = SecurityPolicies.CanManageCollections)]
     public class CollectionsController : ControllerBase
     {
         private readonly ICollectionService _collectionService;

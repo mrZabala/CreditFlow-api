@@ -3,6 +3,7 @@ using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.Common.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CreditFlow.Controllers
 {
@@ -16,8 +17,14 @@ namespace CreditFlow.Controllers
 
         [HttpPost("onboard")]
         [AllowAnonymous]
+        [EnableRateLimiting("PublicPolicy")]
         public Task<TenantResponseDto> Onboard(OnboardTenantDto request, CancellationToken cancellationToken)
-            => _tenantService.OnboardAsync(request, cancellationToken);
+        {
+            // En auto-registro público restringir plan y límite de usuarios para evitar abuso
+            request.SubscriptionPlan = "Basic";
+            request.MaxUsers = Math.Clamp(request.MaxUsers <= 0 ? 5 : request.MaxUsers, 1, 5);
+            return _tenantService.OnboardAsync(request, cancellationToken);
+        }
 
         [HttpPost]
         [Authorize(Policy = SecurityPolicies.SuperAdminOnly)]

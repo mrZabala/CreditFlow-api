@@ -11,7 +11,7 @@ namespace CreditFlow.Controllers
 {
     [ApiController]
     [Route("api/loans")]
-    [Authorize]
+    [Authorize(Policy = SecurityPolicies.CanViewReports)]
     public class LoansController : ControllerBase
     {
         private readonly ILoanService _loanService;

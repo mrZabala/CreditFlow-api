@@ -1,9 +1,11 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace CreditFlow.DataAccess.Migrations
 {
+    [DbContext(typeof(CreditFlowDbContext))]
     [Migration("20261214190000_EnterpriseSecurityAndConcurrency")]
     public partial class EnterpriseSecurityAndConcurrency : Migration
     {
