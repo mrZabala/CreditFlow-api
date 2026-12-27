@@ -4,8 +4,11 @@ using CreditFlow.BussinesLogic.Services.Abstract;
 using CreditFlow.Common.Constants;
 using CreditFlow.Common.Enums;
 using CreditFlow.Common.Models;
+using CreditFlow.DataAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 namespace CreditFlow.Controllers
 {
@@ -16,10 +19,12 @@ namespace CreditFlow.Controllers
     {
         private readonly IClientService _clientService;
         private readonly IBpoCrmService _bpoService;
-        public ClientsController(IClientService clientService, IBpoCrmService bpoService)
+        private readonly CreditFlowDbContext _context;
+        public ClientsController(IClientService clientService, IBpoCrmService bpoService, CreditFlowDbContext context)
         {
             _clientService = clientService;
             _bpoService = bpoService;
+            _context = context;
         }
 
         [HttpGet, Authorize(Policy = SecurityPolicies.CanManageCredits)]
@@ -42,6 +47,81 @@ namespace CreditFlow.Controllers
         [HttpGet("{id:int}/360"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<Client360Dto> Get360(int id, CancellationToken cancellationToken)
             => _bpoService.GetClient360Async(id, cancellationToken);
+
+        [HttpGet("{id:int}/unified"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
+        public async Task<IActionResult> GetUnifiedByDocument(int id, CancellationToken cancellationToken)
+        {
+            var tenantClaim = User.FindFirst("TenantId")?.Value;
+            if (!int.TryParse(tenantClaim, out var tenantId) || tenantId <= 0)
+                return Forbid();
+
+            var userClaim = User.FindFirst("UserId")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            int.TryParse(userClaim, out var currentUserId);
+
+            var client = await _context.Clients.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId && !c.IsDeleted, cancellationToken);
+            if (client == null)
+                return NotFound(new { message = "Cliente no encontrado." });
+
+            var normalizedDoc = client.DocumentNumber.Trim();
+            var accounts = await _context.PortfolioAccounts.AsNoTracking()
+                .Include(a => a.PortfolioBatch)
+                .Include(a => a.AssignedCollector)
+                .Where(a => a.TenantId == tenantId && !a.IsDeleted && a.DocumentNumber == normalizedDoc)
+                .OrderByDescending(a => a.DaysPastDue)
+                .ThenByDescending(a => a.TotalDebt)
+                .Select(a => new
+                {
+                    a.Id,
+                    a.ClientId,
+                    a.ExternalAccountNumber,
+                    PortfolioName = a.PortfolioBatch.Name,
+                    SourceEntity = a.PortfolioBatch.SourceEntity,
+                    Currency = a.PortfolioBatch.Currency,
+                    a.ProductName,
+                    a.TotalDebt,
+                    a.PaidAmount,
+                    RemainingBalance = a.TotalDebt > a.PaidAmount ? a.TotalDebt - a.PaidAmount : 0m,
+                    a.DaysPastDue,
+                    a.Status,
+                    AssignedCollectorName = a.AssignedCollector != null ? a.AssignedCollector.FullName : null
+                })
+                .ToListAsync(cancellationToken);
+
+            var accountIds = accounts.Select(a => a.Id).ToArray();
+            var startOfDayUtc = DateTime.UtcNow.Date;
+            var contactedTodayByOthers = accountIds.Length == 0
+                ? []
+                : await _context.PortfolioAccountActions.AsNoTracking()
+                    .Include(x => x.CreatedByUser)
+                    .Include(x => x.PortfolioAccount)
+                    .Where(x => x.TenantId == tenantId
+                        && !x.IsDeleted
+                        && accountIds.Contains(x.PortfolioAccountId)
+                        && x.ActionDate >= startOfDayUtc
+                        && x.CreatedByUserId != currentUserId)
+                    .OrderByDescending(x => x.ActionDate)
+                    .Take(10)
+                    .Select(x => new
+                    {
+                        AgentName = x.CreatedByUser != null ? x.CreatedByUser.FullName : "Otro agente",
+                        x.Channel,
+                        x.ActionDate,
+                        AccountNumber = x.PortfolioAccount.ExternalAccountNumber
+                    })
+                    .ToListAsync(cancellationToken);
+
+            return Ok(new
+            {
+                documentNumber = normalizedDoc,
+                totalAccounts = accounts.Count,
+                totalDebt = accounts.Sum(a => a.TotalDebt),
+                totalPaid = accounts.Sum(a => a.PaidAmount),
+                totalRemainingBalance = accounts.Sum(a => a.RemainingBalance),
+                accounts,
+                contactedTodayByOthers
+            });
+        }
 
         [HttpGet("{id:int}/phones"), Authorize(Policy = SecurityPolicies.CanWorkAssignedPortfolio)]
         public Task<IReadOnlyList<ClientPhoneDto>> GetPhones(int id, CancellationToken cancellationToken)

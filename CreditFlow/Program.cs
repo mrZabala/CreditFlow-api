@@ -300,9 +300,244 @@ IF OBJECT_ID('audit.CrmAuditLogs', 'U') IS NULL
             await EnsureDemoRoleUserAsync("supervisor.demo", "Supervisor Operaciones", "supervisor.demo@creditflow.local", supRole?.Id, "CreditFlow2026!");
             await EnsureDemoRoleUserAsync("agente.demo", "Agente Cobranza Demo", "agente.demo@creditflow.local", colRole?.Id, "CreditFlow2026!");
 
+            var demoSupervisor = await dbCtx.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Username == "supervisor.demo");
             var demoAgent = await dbCtx.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Username == "agente.demo");
-            if (demoAgent != null)
+
+            var hasTemplates = await dbCtx.ContactTemplates.IgnoreQueryFilters()
+                .AnyAsync(t => t.TenantId == mainTenant.Id && !t.IsDeleted);
+            if (!hasTemplates)
             {
+                dbCtx.ContactTemplates.AddRange(
+                    new CreditFlow.Domain.Entities.ContactTemplate
+                    {
+                        TenantId = mainTenant.Id,
+                        Name = "Recordatorio amable por WhatsApp",
+                        Channel = CreditFlow.Common.Enums.ContactTemplateChannel.WhatsApp,
+                        Scope = CreditFlow.Common.Enums.DispositionScope.Collection,
+                        Body = "Hola {{cliente}}, le contactamos respecto a su cuenta {{cuenta}} con {{banco}}. Presenta un saldo pendiente de RD${{saldo}} ({{dias_atraso}} días de atraso). Puede pagar en línea aquí: {{enlace_pago}}",
+                        Active = true
+                    },
+                    new CreditFlow.Domain.Entities.ContactTemplate
+                    {
+                        TenantId = mainTenant.Id,
+                        Name = "Aviso de promesa vencida por WhatsApp",
+                        Channel = CreditFlow.Common.Enums.ContactTemplateChannel.WhatsApp,
+                        Scope = CreditFlow.Common.Enums.DispositionScope.Collection,
+                        Body = "Estimado(a) {{cliente}}, notamos que su compromiso de pago para la cuenta {{cuenta}} de {{banco}} venció. Contáctenos hoy para mantener su acuerdo vigente o realice su pago aquí: {{enlace_pago}}",
+                        Active = true
+                    },
+                    new CreditFlow.Domain.Entities.ContactTemplate
+                    {
+                        TenantId = mainTenant.Id,
+                        Name = "Propuesta de acuerdo por Correo",
+                        Channel = CreditFlow.Common.Enums.ContactTemplateChannel.Email,
+                        Scope = CreditFlow.Common.Enums.DispositionScope.Collection,
+                        Subject = "Opciones de acuerdo para su cuenta {{cuenta}} - {{banco}}",
+                        Body = "Estimado(a) {{cliente}},\n\nLe escribimos con relación a su cuenta {{cuenta}} en {{banco}} con saldo pendiente de RD${{saldo}}.\nTenemos opciones flexibles para regularizar su balance hoy mismo.\nEnlace de pago seguro: {{enlace_pago}}\n\nQuedamos a su orden.",
+                        Active = true
+                    }
+                );
+                await dbCtx.SaveChangesAsync();
+            }
+
+            if (demoAgent != null && demoSupervisor != null)
+            {
+                var hasDemoBatchBhd = await dbCtx.PortfolioBatches.IgnoreQueryFilters()
+                    .AnyAsync(b => b.TenantId == mainTenant.Id && b.BatchCode == "DEMO-BHD-2026");
+
+                if (!hasDemoBatchBhd)
+                {
+                    var batchPop = await dbCtx.PortfolioBatches.IgnoreQueryFilters()
+                        .FirstOrDefaultAsync(b => b.TenantId == mainTenant.Id && b.BatchCode == "DEMO-POP-2026");
+                    if (batchPop == null)
+                    {
+                        batchPop = new CreditFlow.Domain.Entities.PortfolioBatch
+                        {
+                            TenantId = mainTenant.Id,
+                            BatchCode = "DEMO-POP-2026",
+                            Name = "Tarjetas de Crédito — Banco Popular",
+                            SourceEntity = "Banco Popular Dominicano",
+                            Currency = "DOP",
+                            CollectionType = CreditFlow.Common.Enums.PortfolioCollectionType.CreditCardRecovery,
+                            FileName = "cartera-popular-demo.xlsx",
+                            FileType = "xlsx",
+                            TotalRecords = 4,
+                            ValidRecords = 4,
+                            CreatedRecords = 4,
+                            TotalDebtAmount = 295500m,
+                            Status = CreditFlow.Common.Enums.PortfolioBatchStatus.InProgress,
+                            ImportedBy = "supervisor.demo",
+                            Active = true
+                        };
+                        dbCtx.PortfolioBatches.Add(batchPop);
+                        await dbCtx.SaveChangesAsync();
+                    }
+
+                    var batchBhd = new CreditFlow.Domain.Entities.PortfolioBatch
+                    {
+                        TenantId = mainTenant.Id,
+                        BatchCode = "DEMO-BHD-2026",
+                        Name = "Préstamos Personales — Banco BHD",
+                        SourceEntity = "Banco BHD",
+                        Currency = "DOP",
+                        CollectionType = CreditFlow.Common.Enums.PortfolioCollectionType.PersonalLoans,
+                        FileName = "cartera-bhd-demo.xlsx",
+                        FileType = "xlsx",
+                        TotalRecords = 4,
+                        ValidRecords = 4,
+                        CreatedRecords = 4,
+                        TotalDebtAmount = 418000m,
+                        Status = CreditFlow.Common.Enums.PortfolioBatchStatus.InProgress,
+                        ImportedBy = "supervisor.demo",
+                        Active = true
+                    };
+                    dbCtx.PortfolioBatches.Add(batchBhd);
+                    await dbCtx.SaveChangesAsync();
+
+                    async Task<CreditFlow.Domain.Entities.Client> EnsureDemoClientAsync(string doc, string name, string phone, string email)
+                    {
+                        var c = await dbCtx.Clients.IgnoreQueryFilters()
+                            .FirstOrDefaultAsync(x => x.TenantId == mainTenant.Id && x.DocumentNumber == doc && !x.IsDeleted);
+                        if (c == null)
+                        {
+                            c = new CreditFlow.Domain.Entities.Client
+                            {
+                                TenantId = mainTenant.Id,
+                                DocumentNumber = doc,
+                                FullName = name,
+                                Phone = phone,
+                                Email = email,
+                                Address = "Santo Domingo, República Dominicana",
+                                MonthlyIncome = 65000m,
+                                CreditLimit = 150000m,
+                                RiskLevel = CreditFlow.Common.Enums.RiskLevel.Medium,
+                                Active = true
+                            };
+                            dbCtx.Clients.Add(c);
+                            await dbCtx.SaveChangesAsync();
+                        }
+                        return c;
+                    }
+
+                    var cMaria = await EnsureDemoClientAsync("001-1489203-7", "María Altagracia Pérez", "8095551021", "maria.perez@correo.do");
+                    var cCarlos = await EnsureDemoClientAsync("001-0934812-4", "Carlos Manuel Rodríguez", "8095552044", "carlos.rodriguez@correo.do");
+                    var cLuis = await EnsureDemoClientAsync("031-0458912-9", "Luis Alberto Santana", "8295553098", "luis.santana@correo.do");
+                    var cAna = await EnsureDemoClientAsync("402-2287145-1", "Ana Carolina Mejía", "8495554112", "ana.mejia@correo.do");
+                    var cJose = await EnsureDemoClientAsync("001-1765234-2", "José Ramón Castillo", "8095555230", "jose.castillo@correo.do");
+
+                    var now = DateTime.UtcNow;
+                    var demoAccounts = new[]
+                    {
+                        new CreditFlow.Domain.Entities.PortfolioAccount
+                        {
+                            TenantId = mainTenant.Id, PortfolioBatchId = batchPop.Id, ClientId = cMaria.Id,
+                            ExternalAccountNumber = "TC-4532-8810", DocumentNumber = cMaria.DocumentNumber, DebtorName = cMaria.FullName,
+                            Phone = cMaria.Phone, Email = cMaria.Email, ProductName = "Tarjeta Visa Clásica",
+                            PrincipalBalance = 52000m, InterestBalance = 8500m, LateFeeBalance = 4000m, TotalDebt = 64500m, PaidAmount = 15000m,
+                            DaysPastDue = 45, Status = CreditFlow.Common.Enums.PortfolioAccountStatus.PromiseToPay,
+                            AssignedCollectorId = demoAgent.Id, AssignedAt = now.AddDays(-5),
+                            NextPromiseDate = now.Date.AddHours(17), NextPromiseAmount = 12000m,
+                            NextCallbackDate = now.Date.AddHours(15), Active = true
+                        },
+                        new CreditFlow.Domain.Entities.PortfolioAccount
+                        {
+                            TenantId = mainTenant.Id, PortfolioBatchId = batchPop.Id, ClientId = cCarlos.Id,
+                            ExternalAccountNumber = "TC-5412-3304", DocumentNumber = cCarlos.DocumentNumber, DebtorName = cCarlos.FullName,
+                            Phone = cCarlos.Phone, Email = cCarlos.Email, ProductName = "Tarjeta Mastercard Gold",
+                            PrincipalBalance = 78000m, InterestBalance = 14000m, LateFeeBalance = 6000m, TotalDebt = 98000m, PaidAmount = 0m,
+                            DaysPastDue = 95, Status = CreditFlow.Common.Enums.PortfolioAccountStatus.PromiseToPay,
+                            AssignedCollectorId = demoAgent.Id, AssignedAt = now.AddDays(-10),
+                            NextPromiseDate = now.Date.AddDays(-3), NextPromiseAmount = 25000m,
+                            NextCallbackDate = now.Date.AddHours(14), Active = true
+                        },
+                        new CreditFlow.Domain.Entities.PortfolioAccount
+                        {
+                            TenantId = mainTenant.Id, PortfolioBatchId = batchPop.Id, ClientId = cLuis.Id,
+                            ExternalAccountNumber = "TC-4111-7729", DocumentNumber = cLuis.DocumentNumber, DebtorName = cLuis.FullName,
+                            Phone = cLuis.Phone, Email = cLuis.Email, ProductName = "Tarjeta Visa Platinum",
+                            PrincipalBalance = 110000m, InterestBalance = 16000m, LateFeeBalance = 7000m, TotalDebt = 133000m, PaidAmount = 20000m,
+                            DaysPastDue = 135, Status = CreditFlow.Common.Enums.PortfolioAccountStatus.Contacted,
+                            AssignedCollectorId = demoAgent.Id, AssignedAt = now.AddDays(-12), Active = true
+                        },
+                        new CreditFlow.Domain.Entities.PortfolioAccount
+                        {
+                            TenantId = mainTenant.Id, PortfolioBatchId = batchBhd.Id, ClientId = cMaria.Id,
+                            ExternalAccountNumber = "PR-9021-4410", DocumentNumber = cMaria.DocumentNumber, DebtorName = cMaria.FullName,
+                            Phone = cMaria.Phone, Email = cMaria.Email, ProductName = "Préstamo Personal Consumo",
+                            PrincipalBalance = 115000m, InterestBalance = 18000m, LateFeeBalance = 5000m, TotalDebt = 138000m, PaidAmount = 30000m,
+                            DaysPastDue = 25, Status = CreditFlow.Common.Enums.PortfolioAccountStatus.Contacted,
+                            AssignedCollectorId = demoSupervisor.Id, AssignedAt = now.AddDays(-4), Active = true
+                        },
+                        new CreditFlow.Domain.Entities.PortfolioAccount
+                        {
+                            TenantId = mainTenant.Id, PortfolioBatchId = batchBhd.Id, ClientId = cAna.Id,
+                            ExternalAccountNumber = "PR-8840-1129", DocumentNumber = cAna.DocumentNumber, DebtorName = cAna.FullName,
+                            Phone = cAna.Phone, Email = cAna.Email, ProductName = "Préstamo Vehículo",
+                            PrincipalBalance = 140000m, InterestBalance = 22000m, LateFeeBalance = 8000m, TotalDebt = 170000m, PaidAmount = 45000m,
+                            DaysPastDue = 72, Status = CreditFlow.Common.Enums.PortfolioAccountStatus.PaymentAgreement,
+                            AssignedCollectorId = demoAgent.Id, AssignedAt = now.AddDays(-7),
+                            NextCallbackDate = now.Date.AddHours(16), Active = true
+                        },
+                        new CreditFlow.Domain.Entities.PortfolioAccount
+                        {
+                            TenantId = mainTenant.Id, PortfolioBatchId = batchBhd.Id, ClientId = cJose.Id,
+                            ExternalAccountNumber = "PR-7715-6601", DocumentNumber = cJose.DocumentNumber, DebtorName = cJose.FullName,
+                            Phone = cJose.Phone, Email = cJose.Email, ProductName = "Préstamo Personal",
+                            PrincipalBalance = 92000m, InterestBalance = 12000m, LateFeeBalance = 6000m, TotalDebt = 110000m, PaidAmount = 0m,
+                            DaysPastDue = 148, Status = CreditFlow.Common.Enums.PortfolioAccountStatus.Pending,
+                            AssignedCollectorId = demoAgent.Id, AssignedAt = now.AddDays(-9), Active = true
+                        }
+                    };
+                    dbCtx.PortfolioAccounts.AddRange(demoAccounts);
+                    await dbCtx.SaveChangesAsync();
+
+                    dbCtx.PortfolioAccountActions.AddRange(
+                        new CreditFlow.Domain.Entities.PortfolioAccountAction
+                        {
+                            TenantId = mainTenant.Id, PortfolioAccountId = demoAccounts[3].Id,
+                            ActionDate = now.AddMinutes(-35), Channel = CreditFlow.Common.Enums.CollectionChannel.Call,
+                            Outcome = CreditFlow.Common.Enums.CollectionOutcome.PromiseToPay,
+                            ResultingStatus = CreditFlow.Common.Enums.PortfolioAccountStatus.Contacted,
+                            PhoneUsed = cMaria.Phone, Notes = "Cliente confirmó que abonará esta semana en su préstamo BHD.",
+                            CreatedByUserId = demoSupervisor.Id, Active = true
+                        },
+                        new CreditFlow.Domain.Entities.PortfolioAccountAction
+                        {
+                            TenantId = mainTenant.Id, PortfolioAccountId = demoAccounts[0].Id,
+                            ActionDate = now.AddHours(-2), Channel = CreditFlow.Common.Enums.CollectionChannel.WhatsApp,
+                            Outcome = CreditFlow.Common.Enums.CollectionOutcome.PromiseToPay,
+                            ResultingStatus = CreditFlow.Common.Enums.PortfolioAccountStatus.PromiseToPay,
+                            PhoneUsed = cMaria.Phone, PromiseDate = now.Date.AddHours(17), PromisedAmount = 12000m,
+                            Notes = "Se envió enlace de pago por WhatsApp y confirmó pago para hoy.",
+                            CreatedByUserId = demoAgent.Id, Active = true
+                        }
+                    );
+
+                    dbCtx.PortfolioAccountPayments.AddRange(
+                        new CreditFlow.Domain.Entities.PortfolioAccountPayment
+                        {
+                            TenantId = mainTenant.Id, PortfolioAccountId = demoAccounts[0].Id,
+                            ReceiptNumber = "REC-DEMO-001",
+                            Amount = 15000m, PaymentMethod = CreditFlow.Common.Enums.PaymentMethod.Transfer,
+                            PaymentDate = now.AddDays(-3), ReferenceNumber = "TRF-POP-88210",
+                            ReconciliationStatus = CreditFlow.Common.Enums.PaymentReconciliationStatus.Reconciled,
+                            CreatedByUserId = demoAgent.Id, ApprovedByUserId = demoSupervisor.Id,
+                            ApprovedAt = now.AddDays(-2), Notes = "Abono confirmado en estado bancario.", Active = true
+                        },
+                        new CreditFlow.Domain.Entities.PortfolioAccountPayment
+                        {
+                            TenantId = mainTenant.Id, PortfolioAccountId = demoAccounts[4].Id,
+                            ReceiptNumber = "REC-DEMO-002",
+                            Amount = 45000m, PaymentMethod = CreditFlow.Common.Enums.PaymentMethod.Deposit,
+                            PaymentDate = now.AddDays(-4), ReferenceNumber = "DEP-BHD-54109",
+                            ReconciliationStatus = CreditFlow.Common.Enums.PaymentReconciliationStatus.Reconciled,
+                            CreatedByUserId = demoAgent.Id, ApprovedByUserId = demoSupervisor.Id,
+                            ApprovedAt = now.AddDays(-3), Notes = "Inicial de acuerdo de pago conciliado.", Active = true
+                        }
+                    );
+                    await dbCtx.SaveChangesAsync();
+                }
+
                 var assignedCount = await dbCtx.PortfolioAccounts.IgnoreQueryFilters()
                     .CountAsync(a => a.TenantId == mainTenant.Id && a.AssignedCollectorId == demoAgent.Id && !a.IsDeleted);
                 if (assignedCount == 0)
